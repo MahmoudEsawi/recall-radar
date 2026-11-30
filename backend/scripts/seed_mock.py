@@ -48,31 +48,30 @@ def seed_mock(engine: Engine) -> dict:
                 "model_year": year, "system": system, "source": MOCK,
             })
 
-        predictions, features = {}, []
+        # Monthly counts come from the Time Machine timelines (cumulative there, monthly here).
+        features, seeded = [], set()
         for entity_id, sim in MOCK_TIME_MACHINE.items():
             previous = 0
             for point in sim["monthly_timeline"]:
                 month = _month(point["month"])
-                predictions[(entity_id, month)] = {"risk_score": point["risk_score"]}
-                # Mock timeline counts are cumulative; store the monthly increase.
                 features.append({"entity_fk": ids[entity_id], "month": month,
                                  "complaints": point["complaints"] - previous})
+                seeded.add((entity_id, month))
                 previous = point["complaints"]
 
+        # Predictions only at each alert's own month, so /api/alerts shows the mock alerts as written.
+        prediction_rows = []
         for alert in MOCK_ALERTS:
-            predictions[(alert["entity_id"], _month(alert["as_of_date"]))] = {
-                "risk_score": alert["risk_score"],
-                "risk_category": alert["risk_category"],
+            entity_id, month = alert["entity_id"], _month(alert["as_of_date"])
+            if (entity_id, month) not in seeded:
+                features.append({"entity_fk": ids[entity_id], "month": month,
+                                 "complaints": alert["complaint_count"]})
+            prediction_rows.append({
+                "entity_fk": ids[entity_id], "month": month, "model_version": MOCK_MODEL_VERSION,
+                "risk_score": alert["risk_score"], "risk_category": alert["risk_category"],
                 "predicted_recall_12m": alert["predicted_recall_within_12m"],
-                "top_risk_factors": alert["top_risk_factors"],
-            }
-
-        prediction_rows = [
-            {"entity_fk": ids[entity_id], "month": month, "model_version": MOCK_MODEL_VERSION,
-             "risk_score": None, "risk_category": None, "predicted_recall_12m": None,
-             "top_risk_factors": None, "source": MOCK, **values}
-            for (entity_id, month), values in predictions.items()
-        ]
+                "top_risk_factors": alert["top_risk_factors"], "source": MOCK,
+            })
 
         complaint_rows, recall_rows = [], []
         for alert in MOCK_ALERTS:
