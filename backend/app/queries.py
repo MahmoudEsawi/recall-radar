@@ -9,6 +9,7 @@ from datetime import date
 from typing import Dict, List, Optional, Sequence, Union
 
 from sqlalchemy import Select, and_, case, false, func, literal, null, or_, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from app.db.models import Complaint, Entity, ModelResult, MonthlyFeature, Prediction, Recall
@@ -94,7 +95,7 @@ def _latest_predictions(as_of: AsOf):
     stmt = (
         select(Prediction)
         .where(Prediction.risk_score.is_not(None))
-        .distinct(Prediction.entity_fk)
+        .ext(distinct_on(Prediction.entity_fk))
         .order_by(Prediction.entity_fk, Prediction.month.desc(),
                   Prediction.created_at.desc(), Prediction.model_version.desc())
     )
@@ -211,7 +212,7 @@ def known_recall(db: Session, as_of: AsOf, entity_fks: Sequence[int]) -> Dict[in
     stmt = (
         select(Recall)
         .where(Recall.entity_fk.in_(entity_fks))
-        .distinct(Recall.entity_fk)
+        .ext(distinct_on(Recall.entity_fk))
         .order_by(Recall.entity_fk, Recall.recall_date.desc(), Recall.campno.desc())
     )
     return {r.entity_fk: r for r in db.scalars(recalls_known(stmt, as_of))}
