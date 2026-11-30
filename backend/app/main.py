@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.routes import alerts, timemachine, vehicles
+from app.routes import alerts, model_results, overview, timemachine, vehicles
 
 app = FastAPI(
     title="RecallRadar API",
@@ -21,6 +21,8 @@ app.add_middleware(
 app.include_router(alerts.router, prefix="/api")
 app.include_router(timemachine.router, prefix="/api")
 app.include_router(vehicles.router, prefix="/api")
+app.include_router(overview.router, prefix="/api")
+app.include_router(model_results.router, prefix="/api")
 
 
 @app.get("/")
