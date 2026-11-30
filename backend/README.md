@@ -20,9 +20,47 @@ Python 3.12 is recommended. With conda: `conda create -p <dir> python=3.12`, the
 
 ## API Endpoints
 
-- `GET /api/alerts`: List current high-risk vehicle/component clusters.
-- `GET /api/timemachine/{entity_id}`: Monthly simulation data for time-slider playback.
-- `GET /api/vehicles/{entity_id}`: Detailed investigation card for a specific vehicle defect.
+Every endpoint except the Time Machine and model results takes `as_of=YYYY-MM`. Without it, the latest month in `monthly_features` is used. An invalid value returns 422. Routes never filter dates themselves: all queries live in `app/queries.py` and use its as-of filters.
+
+| Endpoint | Returns |
+| :--- | :--- |
+| `GET /api/alerts` | Ranked alerts (`VehicleAlert[]`). Params: `make`, `category`, `severity`, `limit` (default 50, max 500), `as_of`. |
+| `GET /api/vehicles/{entity_id}` | One `VehicleAlert` with risk factors, sample complaints and the known recall. 404 for unknown IDs. |
+| `GET /api/vehicles/{entity_id}/history` | `VehicleHistory`: monthly features up to `as_of`, by month. 404 for unknown IDs. |
+| `GET /api/overview` | `Overview` KPIs for the dashboard. |
+| `GET /api/model-results` | `ModelResultOut[]`: evaluation metrics per model version and k. |
+| `GET /api/timemachine/{entity_id}` | Time Machine playback, still served from `app/mock_data.py`. 404 for unknown IDs. |
+
+### Ranking mode
+
+- **model**: at least one prediction with a non-null `risk_score` is dated on or before `as_of`. Alerts use each group's latest scored prediction up to `as_of`, ordered by `risk_score`. Groups without a scored prediction are left out of alerts (the vehicle endpoints still return them, with null scores).
+- **spike_baseline**: no scored predictions yet. Alerts are that month's `monthly_features` rows, ordered by `spike_flag` then `spike_ratio` (nulls last). `risk_score`, `risk_category` and `predicted_recall_within_12m` are null.
+
+Every alert carries `ranking_source` (`model` or `spike_baseline`) and `is_mock` (the group comes from mock data).
+
+### Severity
+
+`severity` filters in both modes and is returned on every alert with `severity_source`:
+
+| Mode | `severity` value | `severity_source` |
+| :--- | :--- | :--- |
+| model | the prediction's `risk_category` | `model` |
+| spike_baseline | `CRITICAL` or `HIGH`: `spike_flag = 1` (returned as `HIGH`)<br>`MODERATE`: `spike_ratio >= 1.5` without a flag<br>`LOW`: everything else | `rule-based` |
+
+`category` filters on the model's `risk_category` only, as before, so it returns nothing in spike mode.
+
+### Response notes
+
+- `as_of_date` on an alert is the month of the prediction used (model mode) or the requested month (spike mode).
+- `complaint_count`: complaints in `monthly_features` up to `as_of`. `spike_ratio`: the group's value in the `as_of` month.
+- `sample_complaints`: up to 3 complaint texts dated on or before the end of `as_of`, crash/fire/injury/death first, then newest.
+- `official_recall`: the latest recall with `recall_date` on or before the end of `as_of`, else null.
+- `lead_time_months`: months from the prediction month to that recall, when the prediction said `predicted_recall_12m` and the recall came later. Null otherwise.
+- `top_risk_factors`: from the prediction when present. Otherwise rule-based from the month's spike ratio vs expected, Poisson p-value, 12-month relative slope, and crash/fire and injury counts in the sampled complaints. Each name ends in `(rule-based)`, and counts state they come from the sample (e.g. `3 of 20 sampled complaints report a crash or fire`).
+- Overview: `groups_monitored` has features up to `as_of`; `groups_flagged` is the latest prediction with `predicted_recall_12m` (model mode) or `spike_flag = 1` that month (spike mode); `complaints_change_pct` is null when last month is 0; `recalls_last_12m` counts campaigns dated in the 12 months ending with `as_of`; `latest_available_month` is the newest month in `monthly_features`.
+- Empty database or a month without data: `[]` for alerts, an overview of zeros and nulls, 404 for vehicles.
+
+Each request runs a fixed number of SQL statements, whatever the number of groups (tested in `tests/test_api.py`): alerts 4, vehicle detail 5, history 2, overview 2, model results 1, plus 1 to find the latest month when `as_of` is omitted.
 
 ## Database
 
@@ -128,7 +166,7 @@ python -m scripts.load_recalls           # needs entities; --dry-run
 
 ### Mock data
 
-`python -m scripts.seed_mock` loads `app/mock_data.py` with `source='mock'` (negative complaint IDs) so the API works before real data exists. It refuses to run once real data is loaded. `python -m scripts.seed_mock --clear` removes it.
+`python -m scripts.seed_mock` loads `app/mock_data.py` with `source='mock'` (negative complaint IDs) so the API works before real data exists. Monthly counts come from the Time Machine timelines; predictions are seeded only at each mock alert's own month, so `/api/alerts` shows the mock alerts as written. It refuses to run once real data is loaded. `python -m scripts.seed_mock --clear` removes it.
 
 ## Tests
 
