@@ -3,7 +3,7 @@ import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
 import OverviewKPIs from './components/OverviewKPIs';
 import AlertsTable from './components/AlertsTable';
-import RiskDistributionChart from './components/RiskDistributionChart';
+import SeverityChart from './components/SeverityChart';
 import RecentActivity from './components/RecentActivity';
 import TimeMachineView from './components/TimeMachineView';
 import InvestigationDrawer from './components/InvestigationDrawer';
@@ -141,8 +141,8 @@ export default function App() {
                 </div>
 
                 <div className="space-y-5">
-                  <RiskDistributionChart alerts={alerts} />
-                  <RecentActivity alerts={alerts} />
+                  <SeverityChart overview={overview.data} loading={overview.loading} />
+                  <RecentActivity alerts={alerts} asOf={asOf} loading={alertsRes.loading} />
                 </div>
               </div>
             </>
