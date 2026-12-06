@@ -56,6 +56,20 @@ PREDICTION_COLUMNS = {
 }
 PREDICTION_OPTIONAL_COLUMNS = {"top_risk_factors": "top_risk_factors"}
 
+MODEL_RESULT_COLUMNS = {
+    "model_name": "model_name",
+    "model_version": "model_version",
+    "eval_start": "eval_start",
+    "eval_end": "eval_end",
+    "pr_auc": "pr_auc",
+    "roc_auc": "roc_auc",
+    "precision_at_k": "precision_at_k",
+    "k": "k",
+    "false_alerts_per_month": "false_alerts_per_month",
+    "median_lead_time_months": "median_lead_time_months",
+}
+MODEL_RESULT_OPTIONAL_COLUMNS = {"notes": "notes"}
+
 # FLAT_CMPL.txt has no header; positions follow the NHTSA layout (CMPL.txt).
 COMPLAINT_RAW_COLUMNS = {
     0: "cmplid",
