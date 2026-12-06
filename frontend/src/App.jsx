@@ -133,7 +133,7 @@ export default function App() {
             </div>
           ) : activeView === 'overview' ? (
             <>
-              <OverviewKPIs alerts={alerts} />
+              <OverviewKPIs overview={overview.data} loading={overview.loading} />
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                 <div className="lg:col-span-2">
@@ -148,7 +148,7 @@ export default function App() {
             </>
           ) : activeView === 'alerts' ? (
             <>
-              <OverviewKPIs alerts={alerts} />
+              <OverviewKPIs overview={overview.data} loading={overview.loading} />
               <AlertsTable alerts={alerts} onInvestigate={handleInvestigate} />
             </>
           ) : null}
