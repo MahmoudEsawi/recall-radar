@@ -13,8 +13,8 @@ from sqlalchemy.engine import Engine
 from app.db.session import get_direct_engine
 from scripts.load_common import (
     FEATURE_COLUMNS, KEY_COLUMNS, PROCESSED_DIR, EntityIndex, LoadError, LoadReport,
-    add_common_args, copy_upsert, guard_no_mock, iter_table, normalize_keys, print_db_size,
-    start_run_dedupe,
+    add_common_args, blank, copy_upsert, guard_no_mock, iter_table, normalize_keys,
+    parse_first_of_month, print_db_size, start_run_dedupe,
 )
 
 FLOAT_COLUMNS = ["expected", "spike_ratio", "poisson_p", "slope12", "rel_slope12"]
@@ -28,23 +28,11 @@ def default_path() -> Path:
     return parquet if parquet.exists() else PROCESSED_DIR / "monthly_features.csv"
 
 
-def _blank(values: pd.Series) -> pd.Series:
-    return values.isna() | (values.astype("string").str.strip() == "")
-
-
 def prepare(chunk: pd.DataFrame, report: LoadReport) -> pd.DataFrame:
     df = chunk.rename(columns=FEATURE_COLUMNS)
     df = normalize_keys(df, report, "system")
 
-    raw_month = df["month"]
-    if pd.api.types.is_object_dtype(raw_month) or pd.api.types.is_string_dtype(raw_month):
-        month = pd.to_datetime(raw_month.astype("string").str.strip(), format="ISO8601", errors="coerce")
-    else:
-        month = pd.to_datetime(raw_month, errors="coerce")
-    df = report.reject(df, month.isna(), "invalid month")
-    month = month.loc[df.index]
-    df = report.reject(df, (month.dt.day != 1) | (month != month.dt.normalize()),
-                       "month not first of month")
+    df, month = parse_first_of_month(df, report)
 
     complaints = pd.to_numeric(df["complaints"], errors="coerce")
     df = report.reject(df, complaints.isna() | (complaints < 0) | (complaints % 1 != 0),
@@ -52,7 +40,7 @@ def prepare(chunk: pd.DataFrame, report: LoadReport) -> pd.DataFrame:
 
     for col in FLOAT_COLUMNS:
         values = pd.to_numeric(df[col], errors="coerce")
-        df = report.reject(df, values.isna() & ~_blank(df[col]), f"invalid {col}")
+        df = report.reject(df, values.isna() & ~blank(df[col]), f"invalid {col}")
 
     spike = pd.to_numeric(df["spike_flag"], errors="coerce")
     df = report.reject(df, ~spike.isin([0, 1]), "invalid spike_flag")
