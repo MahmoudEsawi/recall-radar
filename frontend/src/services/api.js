@@ -17,6 +17,10 @@ function toApiError(err) {
     return new ApiError('offline', 'The API is unreachable.');
   }
   const { status, data } = err.response;
+  // A proxy in front of a stopped backend answers 502-504, or 500 with an empty body (Vite dev server).
+  if ([502, 503, 504].includes(status) || (status === 500 && !data)) {
+    return new ApiError('offline', 'The API is unreachable.', status);
+  }
   const detail = typeof data?.detail === 'string' ? data.detail : null;
   if (status === 404) {
     return new ApiError('not_found', detail || 'Not found.', status);

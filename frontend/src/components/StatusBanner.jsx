@@ -21,7 +21,7 @@ export default function StatusBanner({ errors, onRetry, retrying }) {
           <ul className="mt-1 space-y-0.5">
             {errors.map(({ label, error }) => (
               <li key={label} className="text-[12px] text-red-200/80">
-                {label}: {error?.status ? `${error.message} (HTTP ${error.status})` : error?.message}
+                {label}: {error?.kind === 'http' ? `${error.message} (HTTP ${error.status})` : error?.message}
               </li>
             ))}
           </ul>
