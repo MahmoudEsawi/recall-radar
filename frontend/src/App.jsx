@@ -14,7 +14,7 @@ import { getAlerts, getModelResults, getOverview, getTimeMachineSimulation } fro
 
 const VIEW_CONFIG = {
   overview: { title: 'Overview', subtitle: 'Fleet-wide early warning risk assessment' },
-  alerts: { title: 'Active Alerts', subtitle: 'Vehicles predicted to face recall within 12 months' },
+  alerts: { title: 'Active Alerts', subtitle: 'Vehicle groups ranked by recall risk for the selected month' },
   timemachine: { title: 'Time Machine', subtitle: 'Historical recall prediction simulation' },
   modelresults: { title: 'Model Results', subtitle: 'Evaluation metrics per model version' },
 };
@@ -127,7 +127,12 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen bg-zinc-950 text-zinc-100 font-sans">
-      <Sidebar activeView={activeView} setActiveView={openView} />
+      <Sidebar
+        activeView={activeView}
+        setActiveView={openView}
+        latestMonth={overview.data?.latest_available_month}
+        isMock={overview.data?.is_mock}
+      />
 
       <div className="flex-1 ml-[220px] flex flex-col min-w-0">
         <TopBar
