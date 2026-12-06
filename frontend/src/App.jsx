@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
 import OverviewKPIs from './components/OverviewKPIs';
-import AlertsTable from './components/AlertsTable';
+import AlertsTable, { PAGE_SIZE } from './components/AlertsTable';
 import SeverityChart from './components/SeverityChart';
 import RecentActivity from './components/RecentActivity';
 import TimeMachineView from './components/TimeMachineView';
@@ -41,9 +41,47 @@ export default function App() {
     if (!asOf && overview.data?.as_of_date) setAsOf(overview.data.as_of_date);
   }, [asOf, overview.data]);
 
+  const [severity, setSeverity] = useState('');
+  const [make, setMake] = useState('');
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [makeOptions, setMakeOptions] = useState([]);
+
   const ready = Boolean(asOf) || (overview.data && !overview.data.as_of_date);
-  const alertsRes = useApi((signal) => getAlerts({ as_of: asOf }, { signal }), [asOf], { enabled: ready });
+  const alertsRes = useApi(
+    (signal) => getAlerts({ as_of: asOf, severity, make, limit }, { signal }),
+    [asOf, severity, make, limit],
+    { enabled: ready },
+  );
   const alerts = alertsRes.data || [];
+
+  // Make options come from the unfiltered list so the dropdown doesn't shrink once a make is picked.
+  useEffect(() => {
+    if (alertsRes.data && !make && !severity) {
+      setMakeOptions([...new Set(alertsRes.data.map((a) => a.make))].sort());
+    }
+  }, [alertsRes.data, make, severity]);
+
+  const changeAsOf = (value) => { setAsOf(value); setLimit(PAGE_SIZE); };
+  const changeSeverity = (value) => { setSeverity(value); setLimit(PAGE_SIZE); };
+  const changeMake = (value) => { setMake(value); setLimit(PAGE_SIZE); };
+
+  const alertsTable = (
+    <AlertsTable
+      alerts={alerts}
+      loading={alertsRes.loading}
+      error={alertsRes.error}
+      onRetry={alertsRes.reload}
+      rankingSource={overview.data?.ranking_source}
+      severity={severity}
+      onSeverityChange={changeSeverity}
+      make={make}
+      onMakeChange={changeMake}
+      makeOptions={makeOptions}
+      limit={limit}
+      onLoadMore={() => setLimit((n) => n + PAGE_SIZE)}
+      onSelect={(id) => handleInvestigate(id)}
+    />
+  );
 
   const sim = useApi(() => getTimeMachineSimulation(simEntity), [simEntity], { enabled: Boolean(simEntity) });
 
@@ -87,7 +125,7 @@ export default function App() {
           asOf={asOf}
           minMonth={overview.data?.earliest_available_month}
           maxMonth={overview.data?.latest_available_month}
-          onAsOfChange={setAsOf}
+          onAsOfChange={changeAsOf}
           pickerDisabled={activeView === 'timemachine'}
           rankingSource={overview.data?.ranking_source}
           isMock={overview.data?.is_mock || alerts.some(a => a.is_mock)}
@@ -135,9 +173,9 @@ export default function App() {
             <>
               <OverviewKPIs overview={overview.data} loading={overview.loading} />
 
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-                <div className="lg:col-span-2">
-                  <AlertsTable alerts={alerts} onInvestigate={handleInvestigate} />
+              <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
+                <div className="xl:col-span-2 min-w-0">
+                  {alertsTable}
                 </div>
 
                 <div className="space-y-5">
@@ -149,7 +187,7 @@ export default function App() {
           ) : activeView === 'alerts' ? (
             <>
               <OverviewKPIs overview={overview.data} loading={overview.loading} />
-              <AlertsTable alerts={alerts} onInvestigate={handleInvestigate} />
+              {alertsTable}
             </>
           ) : null}
         </main>
