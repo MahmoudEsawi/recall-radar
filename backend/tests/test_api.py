@@ -116,6 +116,8 @@ def test_empty_database(client):
     overview = client.get("/api/overview").json()
     assert overview["groups_monitored"] == 0 and overview["as_of_date"] is None
     assert overview["complaints_change_pct"] is None and overview["is_mock"] is False
+    assert overview["severity_counts"] == {"CRITICAL": 0, "HIGH": 0, "MODERATE": 0, "LOW": 0}
+    assert overview["earliest_available_month"] is None and overview["severity_source"] is None
     assert client.get("/api/overview?as_of=2019-04").json()["groups_monitored"] == 0
     assert client.get("/api/vehicles/anything").status_code == 404
     assert client.get("/api/model-results").json() == []
@@ -222,8 +224,10 @@ def test_overview_spike_mode(client, data):
     assert body == {
         "as_of_date": "2019-04", "ranking_source": "spike_baseline", "groups_monitored": 5,
         "groups_flagged": 2, "complaints_this_month": 25, "complaints_last_month": 10,
-        "complaints_change_pct": 150.0, "recalls_last_12m": 1, "latest_available_month": "2019-05",
-        "is_mock": False,
+        "complaints_change_pct": 150.0, "recalls_last_12m": 1, "earliest_available_month": "2019-03",
+        "latest_available_month": "2019-05",
+        "severity_counts": {"CRITICAL": 0, "HIGH": 2, "MODERATE": 1, "LOW": 2},
+        "severity_source": "rule-based", "is_mock": False,
     }
 
 
@@ -231,6 +235,17 @@ def test_overview_model_mode(client, data):
     body = client.get("/api/overview?as_of=2019-05").json()
     assert body["ranking_source"] == "model" and body["groups_flagged"] == 1
     assert body["recalls_last_12m"] == 2
+    assert body["severity_counts"] == {"CRITICAL": 1, "HIGH": 0, "MODERATE": 0, "LOW": 1}
+    assert body["severity_source"] == "model"
+
+
+def test_overview_severity_counts_match_alerts(client, data):
+    for as_of in ("2019-04", "2019-05"):
+        counts = client.get(f"/api/overview?as_of={as_of}").json()["severity_counts"]
+        alerts = client.get(f"/api/alerts?as_of={as_of}").json()
+        assert sum(counts.values()) == len(alerts)
+        for severity, n in counts.items():
+            assert sum(a["severity"] == severity for a in alerts) == n, (as_of, severity)
 
 
 def test_model_results(client, db):
@@ -271,6 +286,15 @@ def test_no_future_rows_leak(client, data):
     overview = client.get("/api/overview?as_of=2019-04").json()
     assert overview["complaints_this_month"] == 25 and overview["groups_flagged"] == 2
     assert overview["recalls_last_12m"] == 1
+    assert overview["severity_counts"] == {"CRITICAL": 0, "HIGH": 2, "MODERATE": 1, "LOW": 2}
+
+
+def test_no_future_predictions_leak_into_severity_counts(client, data, db):
+    """A June prediction must not change May's model-mode severity counts."""
+    with db.begin() as conn:
+        conn.execute(insert(Prediction), [_prediction(data["a_spike_big"], date(2019, 6, 1), 0.99, "CRITICAL", True)])
+    counts = client.get("/api/overview?as_of=2019-05").json()["severity_counts"]
+    assert counts == {"CRITICAL": 1, "HIGH": 0, "MODERATE": 0, "LOW": 1}
 
 
 def _add_many(db, n):
@@ -291,6 +315,7 @@ EXPECTED_STATEMENTS = [
     ("/api/vehicles/a_spike_big", 6),
     ("/api/vehicles/a_spike_big/history?as_of=2019-04", 2),
     ("/api/overview?as_of=2019-04", 2),
+    ("/api/overview?as_of=2019-05", 2),
     ("/api/overview", 3),
     ("/api/model-results", 1),
 ]

@@ -106,6 +106,16 @@ def _month_features(as_of: AsOf):
     return features_upto(select(MonthlyFeature), as_of).where(MonthlyFeature.month == as_of.month).subquery("cur")
 
 
+def _rule_severity(cur):
+    """Rule-based severity from spike data. CRITICAL and HIGH both mean spike_flag = 1."""
+    return case(
+        (cur.c.entity_fk.is_(None), null()),
+        (cur.c.spike_flag == 1, literal("HIGH")),
+        (cur.c.spike_ratio >= SPIKE_MODERATE_RATIO, literal("MODERATE")),
+        else_=literal("LOW"),
+    )
+
+
 def _alert_select(
     as_of: AsOf, source: str, *, entity_fk: Optional[int] = None, make: Optional[str] = None,
     category: Optional[str] = None, severity: Optional[str] = None, limit: Optional[int] = None,
@@ -117,13 +127,7 @@ def _alert_select(
         .where(MonthlyFeature.entity_fk == Entity.id)
         .scalar_subquery()
     )
-    # Rule-based severity from spike data. CRITICAL and HIGH both mean spike_flag = 1.
-    rule_severity = case(
-        (cur.c.entity_fk.is_(None), null()),
-        (cur.c.spike_flag == 1, literal("HIGH")),
-        (cur.c.spike_ratio >= SPIKE_MODERATE_RATIO, literal("MODERATE")),
-        else_=literal("LOW"),
-    )
+    rule_severity = _rule_severity(cur)
     columns = [
         Entity.id.label("fk"), Entity.entity_id, Entity.make, Entity.model, Entity.model_year,
         Entity.system, Entity.source, cumulative.label("complaint_count"),
@@ -351,7 +355,22 @@ def vehicle_history(db: Session, entity_id: str, as_of: AsOf) -> Optional[dict]:
 def empty_overview() -> dict:
     return {"as_of_date": None, "ranking_source": None, "groups_monitored": 0, "groups_flagged": 0,
             "complaints_this_month": 0, "complaints_last_month": 0, "complaints_change_pct": None,
-            "recalls_last_12m": 0, "latest_available_month": None, "is_mock": False}
+            "recalls_last_12m": 0, "earliest_available_month": None, "latest_available_month": None,
+            "severity_counts": dict.fromkeys(SEVERITIES, 0), "severity_source": None, "is_mock": False}
+
+
+def _severity_counts(as_of: AsOf, source: str):
+    """Scalar subquery: JSON object of severity -> number of groups, same rows as the alerts."""
+    if source == RANKING_MODEL:
+        pred = _latest_predictions(as_of)
+        severity = func.upper(pred.c.risk_category)
+        grouped = select(severity.label("severity"), func.count().label("n")).select_from(pred)
+    else:
+        cur = _month_features(as_of)
+        severity = _rule_severity(cur)
+        grouped = select(severity.label("severity"), func.count().label("n")).select_from(cur)
+    grouped = grouped.where(severity.is_not(None)).group_by(severity).subquery()
+    return select(func.json_object_agg(grouped.c.severity, grouped.c.n)).scalar_subquery()
 
 
 def overview_kpis(db: Session, as_of: AsOf) -> dict:
@@ -376,7 +395,9 @@ def overview_kpis(db: Session, as_of: AsOf) -> dict:
         month_total(_months_back(as_of.month, 1)).label("last_month"),
         recalls_known(select(func.count(Recall.campno.distinct())), as_of)
         .where(Recall.recall_date >= _months_back(as_of.month, 11)).scalar_subquery().label("recalls"),
+        select(func.min(MonthlyFeature.month)).scalar_subquery().label("earliest"),
         select(func.max(MonthlyFeature.month)).scalar_subquery().label("latest"),
+        _severity_counts(as_of, source).label("severity_counts"),
         select(Entity.id).where(Entity.source == "mock").exists().label("is_mock"),
     )).one()
 
@@ -387,7 +408,10 @@ def overview_kpis(db: Session, as_of: AsOf) -> dict:
         "complaints_this_month": this_month, "complaints_last_month": previous,
         "complaints_change_pct": round((this_month - previous) / previous * 100, 1) if previous else None,
         "recalls_last_12m": row.recalls,
+        "earliest_available_month": row.earliest.strftime("%Y-%m") if row.earliest else None,
         "latest_available_month": row.latest.strftime("%Y-%m") if row.latest else None,
+        "severity_counts": {sev: int((row.severity_counts or {}).get(sev, 0)) for sev in SEVERITIES},
+        "severity_source": "model" if source == RANKING_MODEL else "rule-based",
         "is_mock": bool(row.is_mock),
     }
 
