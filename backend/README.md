@@ -131,6 +131,40 @@ Both accept `postgresql://` or `postgresql+psycopg://` URLs.
 
 Rows are rejected for: missing make/model/system, invalid model_year, invalid month, month not first of month, invalid complaints count (missing, negative or not whole), non-numeric float value, spike_flag not 0/1, duplicate key in the file (first row kept).
 
+### predictions (model output)
+
+`data/processed/predictions.parquet` (or `.csv`). One row per group per month per model version, unique on make + model + model_year + system + month + model_version.
+
+| Column | Type | Rule |
+| :--- | :--- | :--- |
+| `make`, `model`, `model_year`, `system`, `month` | | as in monthly_features |
+| `risk_score` | float | 0 to 1 |
+| `risk_category` | text | `CRITICAL`, `HIGH`, `MODERATE` or `LOW` (case-insensitive) |
+| `predicted_recall_12m` | int | 0 or 1 |
+| `model_version` | text | trimmed, up to 100 characters |
+| `top_risk_factors` | JSON | optional column. A list of `{"factor", "detail", "impact"}` objects, all non-empty text; `impact` is `Critical`, `High`, `Moderate` or `Low` (case-insensitive). Empty or `[]` is stored as null, and the API then builds rule-based factors. |
+
+Rows are rejected for: missing make/model/system, invalid model_year, invalid month, month not first of month, risk_score missing or outside 0-1, invalid risk_category, predicted_recall_12m not 0/1, missing or too long model_version, invalid top_risk_factors, no matching entity, duplicate key in the file (first row kept).
+
+Predictions only attach to groups already loaded by `load_features`; they never create entities. When a group has several model versions in the same month, the API uses the one first inserted most recently (reloads keep the original insert time), then the highest `model_version`.
+
+### model_results (model evaluation)
+
+`data/processed/model_results.csv` (`.parquet` also accepted). One row per model_name + model_version + k.
+
+| Column | Type | Rule |
+| :--- | :--- | :--- |
+| `model_name` | text | required, up to 100 characters |
+| `model_version` | text | required, up to 100 characters |
+| `eval_start`, `eval_end` | date | ISO date, nullable; eval_end not before eval_start |
+| `pr_auc`, `roc_auc`, `precision_at_k` | float | 0 to 1, nullable |
+| `k` | int | 1 or more, nullable (a model with no top-k metric) |
+| `false_alerts_per_month` | float | 0 or more, nullable |
+| `median_lead_time_months` | float | nullable |
+| `notes` | text | optional column |
+
+Rows are rejected for: missing or too long model_name/model_version, invalid eval_start/eval_end, eval_end before eval_start, invalid k, a non-numeric or out-of-range metric, duplicate model_name + model_version + k in the file (first row kept). `extra_metrics` is not part of the file and is left unchanged on reload.
+
 ### Raw NHTSA files
 
 Read directly from `data/raw/` (git-ignored), tab-separated, no header, latin-1. Download from NHTSA:
@@ -157,11 +191,14 @@ python -m scripts.seed_mock --clear      # remove mock rows (loaders refuse to r
 python -m scripts.load_features          # entities + monthly_features; --path to override the file
 python -m scripts.load_complaints        # needs entities; --max-per-entity 20 --per-year 3 --dry-run
 python -m scripts.load_recalls           # needs entities; --dry-run
+python -m scripts.load_predictions       # needs entities; --path to override the file
+python -m scripts.load_model_results     # --path to override the file
 ```
 
 - Only entities in `monthly_features` are created. Complaints and recalls for other groups are rejected as "no matching entity".
 - Complaints: per entity, up to `--per-year` per calendar year (crash/fire/injury/death first, then most recent), then at most `--max-per-entity` in total, picked round-robin across years so every period has excerpts. The text is read only for the selected complaints.
 - Complaints and recalls are a full replace of `source='nhtsa'` rows: rows no longer selected are removed.
+- Predictions and model results are upserted on their key and never removed: rows missing from a later file stay. Load a new model run under a new `model_version`.
 - `--dry-run` reports what would be loaded without writing.
 
 ### Mock data
