@@ -43,6 +43,19 @@ FEATURE_COLUMNS = {
     "spike_flag": "spike_flag",
 }
 
+PREDICTION_COLUMNS = {
+    "make": "make",
+    "model": "model",
+    "model_year": "model_year",
+    "system": "system",
+    "month": "month",
+    "risk_score": "risk_score",
+    "risk_category": "risk_category",
+    "predicted_recall_12m": "predicted_recall_12m",
+    "model_version": "model_version",
+}
+PREDICTION_OPTIONAL_COLUMNS = {"top_risk_factors": "top_risk_factors"}
+
 # FLAT_CMPL.txt has no header; positions follow the NHTSA layout (CMPL.txt).
 COMPLAINT_RAW_COLUMNS = {
     0: "cmplid",
