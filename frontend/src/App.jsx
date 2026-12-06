@@ -7,6 +7,7 @@ import RiskDistributionChart from './components/RiskDistributionChart';
 import RecentActivity from './components/RecentActivity';
 import TimeMachineView from './components/TimeMachineView';
 import InvestigationDrawer from './components/InvestigationDrawer';
+import StatusBanner, { ErrorPanel } from './components/StatusBanner';
 import useApi from './hooks/useApi';
 import { getAlerts, getOverview, getTimeMachineSimulation } from './services/api';
 
@@ -16,10 +17,13 @@ const VIEW_CONFIG = {
   timemachine: { title: 'Time Machine', subtitle: 'Historical recall prediction simulation' },
 };
 
+const DEFAULT_SIM_ENTITY = 'ford_explorer_2016_suspension';
+
 export default function App() {
   const [activeView, setActiveView] = useState('overview');
   const [asOf, setAsOf] = useState(null);
-  const [simData, setSimData] = useState(null);
+  // Time Machine playback is fetched only once the view is opened.
+  const [simEntity, setSimEntity] = useState(null);
 
   const [selectedAlert, setSelectedAlert] = useState(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -41,9 +45,18 @@ export default function App() {
   const alertsRes = useApi((signal) => getAlerts({ as_of: asOf }, { signal }), [asOf], { enabled: ready });
   const alerts = alertsRes.data || [];
 
-  useEffect(() => {
-    getTimeMachineSimulation('ford_explorer_2016_suspension').then(setSimData).catch(() => {});
-  }, []);
+  const sim = useApi(() => getTimeMachineSimulation(simEntity), [simEntity], { enabled: Boolean(simEntity) });
+
+  const openView = (view) => {
+    if (view === 'timemachine' && !simEntity) setSimEntity(DEFAULT_SIM_ENTITY);
+    setActiveView(view);
+  };
+
+  const bannerErrors = [
+    overview.error && { label: 'Overview', error: overview.error, reload: overview.reload },
+    alertsRes.error && { label: 'Alerts', error: alertsRes.error, reload: alertsRes.reload },
+  ].filter(Boolean);
+  const retryAll = () => bannerErrors.forEach(({ reload }) => reload());
 
   const handleInvestigate = (entityId) => {
     const alert = alerts.find(a => a.entity_id === entityId);
@@ -53,30 +66,19 @@ export default function App() {
     }
   };
 
-  const handleLaunchTimeMachineFromDrawer = async (entityId) => {
+  const handleLaunchTimeMachineFromDrawer = (entityId) => {
     setIsDrawerOpen(false);
+    setSimEntity(entityId);
     setActiveView('timemachine');
-    try {
-      setSimData(await getTimeMachineSimulation(entityId));
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const handleSelectCaseStudy = async (entityId) => {
-    try {
-      setSimData(await getTimeMachineSimulation(entityId));
-    } catch (e) {
-      console.error(e);
-    }
   };
 
   const { title, subtitle } = VIEW_CONFIG[activeView] || VIEW_CONFIG.overview;
   const loading = overview.loading && !overview.data;
+  const blocked = !overview.data && overview.error;
 
   return (
     <div className="flex min-h-screen bg-zinc-950 text-zinc-100 font-sans">
-      <Sidebar activeView={activeView} setActiveView={setActiveView} />
+      <Sidebar activeView={activeView} setActiveView={openView} />
 
       <div className="flex-1 ml-[220px] flex flex-col min-w-0">
         <TopBar
@@ -92,7 +94,40 @@ export default function App() {
         />
 
         <main className="flex-1 p-6 space-y-5">
-          {loading ? (
+          {activeView !== 'timemachine' && (
+            <StatusBanner
+              errors={bannerErrors}
+              onRetry={retryAll}
+              retrying={overview.loading || alertsRes.loading}
+            />
+          )}
+          {activeView === 'timemachine' ? (
+            sim.error ? (
+              <ErrorPanel
+                title={sim.error.kind === 'not_found'
+                  ? 'No Time Machine playback for this vehicle'
+                  : 'Time Machine data could not be loaded'}
+                error={sim.error}
+                onRetry={sim.error.kind === 'not_found' ? null : sim.reload}
+              >
+                {sim.error.kind === 'not_found' && simEntity !== DEFAULT_SIM_ENTITY && (
+                  <button
+                    onClick={() => setSimEntity(DEFAULT_SIM_ENTITY)}
+                    className="px-3 py-1.5 rounded-md text-[12px] font-medium text-blue-300 bg-blue-500/10 border border-blue-500/25 hover:bg-blue-500/20 transition-colors"
+                  >
+                    Open the default case study
+                  </button>
+                )}
+              </ErrorPanel>
+            ) : sim.data ? (
+              <TimeMachineView
+                simulationData={sim.data}
+                onSelectCaseStudy={setSimEntity}
+              />
+            ) : (
+              <div className="flex items-center justify-center h-64 text-zinc-400 text-sm">Loading Time Machine...</div>
+            )
+          ) : blocked ? null : loading ? (
             <div className="flex items-center justify-center h-64 text-zinc-400 text-sm">
               Loading RecallRadar early warning systems...
             </div>
@@ -116,11 +151,6 @@ export default function App() {
               <OverviewKPIs alerts={alerts} />
               <AlertsTable alerts={alerts} onInvestigate={handleInvestigate} />
             </>
-          ) : activeView === 'timemachine' && simData ? (
-            <TimeMachineView
-              simulationData={simData}
-              onSelectCaseStudy={handleSelectCaseStudy}
-            />
           ) : null}
         </main>
       </div>
