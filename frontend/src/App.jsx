@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
 import OverviewKPIs from './components/OverviewKPIs';
@@ -25,7 +25,7 @@ export default function App() {
   // Time Machine playback is fetched only once the view is opened.
   const [simEntity, setSimEntity] = useState(null);
 
-  const [selectedAlert, setSelectedAlert] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
   // The first overview call has no as_of; its as_of_date becomes the selected month without a second request.
@@ -79,7 +79,7 @@ export default function App() {
       makeOptions={makeOptions}
       limit={limit}
       onLoadMore={() => setLimit((n) => n + PAGE_SIZE)}
-      onSelect={(id) => handleInvestigate(id)}
+      onSelect={handleInvestigate}
     />
   );
 
@@ -96,13 +96,12 @@ export default function App() {
   ].filter(Boolean);
   const retryAll = () => bannerErrors.forEach(({ reload }) => reload());
 
-  const handleInvestigate = (entityId) => {
-    const alert = alerts.find(a => a.entity_id === entityId);
-    if (alert) {
-      setSelectedAlert(alert);
-      setIsDrawerOpen(true);
-    }
-  };
+  function handleInvestigate(entityId) {
+    setSelectedId(entityId);
+    setIsDrawerOpen(true);
+  }
+
+  const closeDrawer = useCallback(() => setIsDrawerOpen(false), []);
 
   const handleLaunchTimeMachineFromDrawer = (entityId) => {
     setIsDrawerOpen(false);
@@ -194,9 +193,10 @@ export default function App() {
       </div>
 
       <InvestigationDrawer
-        alert={selectedAlert}
+        entityId={selectedId}
+        asOf={asOf}
         isOpen={isDrawerOpen}
-        onClose={() => setIsDrawerOpen(false)}
+        onClose={closeDrawer}
         onOpenTimeMachine={handleLaunchTimeMachineFromDrawer}
       />
     </div>
