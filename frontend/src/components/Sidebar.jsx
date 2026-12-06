@@ -1,6 +1,6 @@
 import React from 'react';
 import {
-  AlertTriangle, BarChart3, Clock, Search, Bell, ChevronDown
+  AlertTriangle, BarChart3, Clock, FlaskConical, Search, Bell, ChevronDown
 } from 'lucide-react';
 
 export default function Sidebar({ activeView, setActiveView }) {
@@ -8,6 +8,7 @@ export default function Sidebar({ activeView, setActiveView }) {
     { id: 'overview', label: 'Overview', icon: BarChart3 },
     { id: 'alerts', label: 'Active Alerts', icon: AlertTriangle },
     { id: 'timemachine', label: 'Time Machine', icon: Clock },
+    { id: 'modelresults', label: 'Model Results', icon: FlaskConical },
   ];
 
   return (

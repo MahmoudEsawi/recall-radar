@@ -8,14 +8,19 @@ import RecentActivity from './components/RecentActivity';
 import TimeMachineView from './components/TimeMachineView';
 import InvestigationDrawer from './components/InvestigationDrawer';
 import StatusBanner, { ErrorPanel } from './components/StatusBanner';
+import ModelResultsView from './components/ModelResultsView';
 import useApi from './hooks/useApi';
-import { getAlerts, getOverview, getTimeMachineSimulation } from './services/api';
+import { getAlerts, getModelResults, getOverview, getTimeMachineSimulation } from './services/api';
 
 const VIEW_CONFIG = {
   overview: { title: 'Overview', subtitle: 'Fleet-wide early warning risk assessment' },
   alerts: { title: 'Active Alerts', subtitle: 'Vehicles predicted to face recall within 12 months' },
   timemachine: { title: 'Time Machine', subtitle: 'Historical recall prediction simulation' },
+  modelresults: { title: 'Model Results', subtitle: 'Evaluation metrics per model version' },
 };
+
+// Endpoints without an as_of parameter; the month picker is disabled on these views.
+const MONTHLESS_VIEWS = new Set(['timemachine', 'modelresults']);
 
 const DEFAULT_SIM_ENTITY = 'ford_explorer_2016_suspension';
 
@@ -85,14 +90,21 @@ export default function App() {
 
   const sim = useApi(() => getTimeMachineSimulation(simEntity), [simEntity], { enabled: Boolean(simEntity) });
 
+  const [modelResultsRequested, setModelResultsRequested] = useState(false);
+  const modelResults = useApi((signal) => getModelResults({ as_of: asOf }, { signal }), [],
+    { enabled: modelResultsRequested });
+
   const openView = (view) => {
     if (view === 'timemachine' && !simEntity) setSimEntity(DEFAULT_SIM_ENTITY);
+    if (view === 'modelresults') setModelResultsRequested(true);
     setActiveView(view);
   };
 
   const bannerErrors = [
     overview.error && { label: 'Overview', error: overview.error, reload: overview.reload },
     alertsRes.error && { label: 'Alerts', error: alertsRes.error, reload: alertsRes.reload },
+    activeView === 'modelresults' && modelResults.error
+      && { label: 'Model results', error: modelResults.error, reload: modelResults.reload },
   ].filter(Boolean);
   const retryAll = () => bannerErrors.forEach(({ reload }) => reload());
 
@@ -125,7 +137,7 @@ export default function App() {
           minMonth={overview.data?.earliest_available_month}
           maxMonth={overview.data?.latest_available_month}
           onAsOfChange={changeAsOf}
-          pickerDisabled={activeView === 'timemachine'}
+          pickerDisabled={MONTHLESS_VIEWS.has(activeView)}
           rankingSource={overview.data?.ranking_source}
           isMock={overview.data?.is_mock || alerts.some(a => a.is_mock)}
         />
@@ -135,7 +147,7 @@ export default function App() {
             <StatusBanner
               errors={bannerErrors}
               onRetry={retryAll}
-              retrying={overview.loading || alertsRes.loading}
+              retrying={overview.loading || alertsRes.loading || modelResults.loading}
             />
           )}
           {activeView === 'timemachine' ? (
@@ -164,6 +176,13 @@ export default function App() {
             ) : (
               <div className="flex items-center justify-center h-64 text-zinc-400 text-sm">Loading Time Machine...</div>
             )
+          ) : activeView === 'modelresults' ? (
+            <ModelResultsView
+              results={modelResults.data}
+              loading={modelResults.loading}
+              error={modelResults.error}
+              onRetry={modelResults.reload}
+            />
           ) : blocked ? null : loading ? (
             <div className="flex items-center justify-center h-64 text-zinc-400 text-sm">
               Loading RecallRadar early warning systems...
