@@ -196,12 +196,13 @@ export default function App() {
             <>
               <OverviewKPIs overview={overview.data} loading={overview.loading} />
 
-              <div className="grid grid-cols-1 xl:grid-cols-3 gap-5">
-                <div className="xl:col-span-2 min-w-0">
+              {/* Side by side only from 1536px; below that the table needs the full width. */}
+              <div className="grid grid-cols-1 2xl:grid-cols-3 gap-5">
+                <div className="2xl:col-span-2 min-w-0">
                   {alertsTable}
                 </div>
 
-                <div className="space-y-5">
+                <div className="grid grid-cols-2 gap-5 items-start 2xl:grid-cols-1">
                   <SeverityChart overview={overview.data} loading={overview.loading} />
                   <RecentActivity alerts={alerts} asOf={asOf} loading={alertsRes.loading} />
                 </div>

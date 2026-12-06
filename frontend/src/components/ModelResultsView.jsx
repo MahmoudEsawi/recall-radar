@@ -11,8 +11,8 @@ const METRICS = [
   { key: 'pr_auc', label: 'PR-AUC', digits: 3, higher: true },
   { key: 'roc_auc', label: 'ROC-AUC', digits: 3, higher: true },
   { key: 'precision_at_k', label: 'Precision@k', digits: 3, higher: true, byK: true },
-  { key: 'false_alerts_per_month', label: 'False alerts / month', digits: 1, higher: false },
-  { key: 'median_lead_time_months', label: 'Median lead time (mo)', digits: 1, higher: true },
+  { key: 'false_alerts_per_month', label: 'False alerts / mo', digits: 1, higher: false },
+  { key: 'median_lead_time_months', label: 'Median lead (mo)', digits: 1, higher: true },
 ];
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -95,34 +95,34 @@ export default function ModelResultsView({ results, loading, error, onRetry }) {
           <table className="w-full">
             <thead>
               <tr className="border-b border-zinc-800/40 text-[10px] font-medium text-zinc-400 uppercase tracking-wider">
-                <th className="text-left px-4 py-2.5">Model</th>
-                <th className="text-left px-4 py-2.5">Version</th>
-                <th className="text-left px-4 py-2.5">Evaluation window</th>
-                <th className="text-right px-4 py-2.5">k</th>
-                {METRICS.map((m) => <th key={m.key} className="text-right px-4 py-2.5 whitespace-nowrap">{m.label}</th>)}
-                <th className="text-left px-4 py-2.5">Notes</th>
+                <th className="text-left px-3 py-2.5">Model</th>
+                <th className="text-left px-3 py-2.5">Version</th>
+                <th className="text-left px-3 py-2.5">Eval window</th>
+                <th className="text-right px-3 py-2.5">k</th>
+                {METRICS.map((m) => <th key={m.key} className="text-right px-3 py-2.5 leading-tight">{m.label}</th>)}
+                <th className="text-left px-3 py-2.5">Notes</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800/30">
               {results.map((r) => (
                 <tr key={`${r.model_name}|${r.model_version}|${r.k}`} className="hover:bg-zinc-800/20">
-                  <td className="px-4 py-3">
+                  <td className="px-3 py-3">
                     <div className="flex items-center gap-2">
                       <span className="text-[13px] font-medium text-zinc-100">{r.model_name}</span>
-                      {r.is_mock && <MockBadge />}
+                      {r.is_mock && <MockBadge compact />}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-[12px] font-mono text-zinc-300">{r.model_version}</td>
-                  <td className="px-4 py-3 text-[12px] text-zinc-300 whitespace-nowrap">
+                  <td className="px-3 py-3 text-[12px] font-mono text-zinc-300">{r.model_version}</td>
+                  <td className="px-3 py-3 text-[12px] text-zinc-300 whitespace-nowrap">
                     {r.eval_start || r.eval_end ? `${fmtDate(r.eval_start)} – ${fmtDate(r.eval_end)}` : '—'}
                   </td>
-                  <td className="px-4 py-3 text-right text-[12px] text-zinc-300 tabular-nums">{fmtNumber(r.k)}</td>
+                  <td className="px-3 py-3 text-right text-[12px] text-zinc-300 tabular-nums">{fmtNumber(r.k)}</td>
                   {METRICS.map((m) => {
                     const value = r[m.key];
                     const group = m.byK ? `${m.key}:${r.k}` : m.key;
                     const isBest = isNum(value) && value === best[group];
                     return (
-                      <td key={m.key} className="px-4 py-3 text-right">
+                      <td key={m.key} className="px-3 py-3 text-right">
                         <span className={`text-[12px] tabular-nums ${
                           isBest ? 'font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.5 rounded' : 'text-zinc-200'
                         }`}>
@@ -131,7 +131,9 @@ export default function ModelResultsView({ results, loading, error, onRetry }) {
                       </td>
                     );
                   })}
-                  <td className="px-4 py-3 text-[12px] text-zinc-400 max-w-[240px] truncate" title={r.notes || ''}>{r.notes || '—'}</td>
+                  <td className="px-3 py-3">
+                    <div className="w-[120px] truncate text-[12px] text-zinc-400" title={r.notes || ''}>{r.notes || '—'}</div>
+                  </td>
                 </tr>
               ))}
             </tbody>

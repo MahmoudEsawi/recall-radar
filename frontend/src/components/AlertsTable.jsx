@@ -197,7 +197,7 @@ export default function AlertsTable({
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
                       <span className="text-[13px] font-medium text-zinc-100 whitespace-nowrap">{vehicleLabel(alert)}</span>
-                      {alert.is_mock && <MockBadge />}
+                      {alert.is_mock && <MockBadge compact />}
                     </div>
                   </td>
                   <td className="px-4 py-3 max-w-[180px]">

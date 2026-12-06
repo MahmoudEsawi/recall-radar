@@ -65,7 +65,7 @@ export default function RecentActivity({ alerts, asOf, loading }) {
                 {item.detail && <div className="text-[11px] text-zinc-400 mt-0.5 truncate" title={item.detail}>{item.detail}</div>}
                 <div className="flex items-center gap-2 mt-1">
                   <span className="text-[10px] text-zinc-400">{item.date}</span>
-                  {item.isMock && <MockBadge />}
+                  {item.isMock && <MockBadge compact />}
                 </div>
               </div>
             </li>

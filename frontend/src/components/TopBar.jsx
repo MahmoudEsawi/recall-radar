@@ -9,14 +9,14 @@ const RANKING_LABELS = {
   },
 };
 
-export function MockBadge({ className = '' }) {
+export function MockBadge({ compact = false, className = '' }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded border text-fuchsia-300 bg-fuchsia-500/10 border-fuchsia-500/30 ${className}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded border text-fuchsia-300 bg-fuchsia-500/10 border-fuchsia-500/30 ${className}`}
       title="This data comes from the mock seed, not from NHTSA"
     >
       <FlaskConical className="w-3 h-3" />
-      Mock data
+      {compact ? 'Mock' : 'Mock data'}
     </span>
   );
 }
