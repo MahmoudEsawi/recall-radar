@@ -1,9 +1,11 @@
+import os
+
 import numpy as np
 import pandas as pd
 from scipy.stats import poisson
 
-INPUT_CSV = "group_monthly_counts.csv"
-OUTPUT_CSV = "trend_poisson_features.csv"
+INPUT = "group_monthly_counts.parquet"
+OUTPUT = "data/processed/monthly_features.parquet"
 WINDOW = 12
 MIN_RATE = 0.5
 P_THRESHOLD = 0.001
@@ -13,8 +15,9 @@ pd.set_option("display.max_columns", None)
 pd.set_option("display.width", 250)
 pd.set_option("display.max_colwidth", 60)
 
-long = pd.read_csv(INPUT_CSV, parse_dates=["month"])
-long["group"] = long["MAKETXT"] + SEP + long["MODELTXT"] + SEP + long["SYSTEM"]
+long = pd.read_parquet(INPUT)
+long["group"] = (long["MAKETXT"] + SEP + long["MODELTXT"] + SEP
+                 + long["MODEL_YEAR"].astype(str) + SEP + long["SYSTEM"])
 
 W = long.pivot(index="month", columns="group", values="complaints").sort_index()
 print("Groups:", W.shape[1], "| Months:", W.shape[0])
@@ -49,16 +52,19 @@ for frame, name in [
 ]:
     table[name] = to_long(frame, name)[name].values
 
-table = table.dropna(subset=["expected", "slope12"]).copy()
+table["complaints"] = table["complaints"].astype(int)
 table["spike_flag"] = ((table["poisson_p"] < P_THRESHOLD) & (table["complaints"] >= 5)).astype(int)
 
 parts = table["group"].str.split(SEP, regex=False, expand=True)
-table["MAKETXT"], table["MODELTXT"], table["SYSTEM"] = parts[0], parts[1], parts[2]
+table["MAKETXT"], table["MODELTXT"], table["MODEL_YEAR"], table["SYSTEM"] = parts[0], parts[1], parts[2].astype(int), parts[3]
 table = table.drop(columns="group")
-first = ["MAKETXT", "MODELTXT", "SYSTEM", "month"]
+first = ["MAKETXT", "MODELTXT", "MODEL_YEAR", "SYSTEM", "month"]
 table = table[first + [c for c in table.columns if c not in first]]
-table.to_csv(OUTPUT_CSV, index=False)
-print("Saved", OUTPUT_CSV, "with", len(table), "rows")
+
+os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
+table.rename(columns={"MAKETXT": "make", "MODELTXT": "model", "MODEL_YEAR": "model_year", "SYSTEM": "system"}
+             ).to_parquet(OUTPUT, index=False)
+print("Saved", OUTPUT, "with", len(table), "rows")
 
 print("\nShare of group-months flagged as spikes:", f"{table['spike_flag'].mean():.2%}")
 
@@ -66,11 +72,11 @@ latest = table["month"].max()
 now = table[table["month"] == latest].copy()
 print("\nLatest month:", latest.date(), "| spikes flagged:", int(now["spike_flag"].sum()))
 
-cols = ["MAKETXT", "MODELTXT", "SYSTEM", "complaints", "expected", "spike_ratio", "poisson_p"]
+cols = ["MAKETXT", "MODELTXT", "MODEL_YEAR", "SYSTEM", "complaints", "expected", "spike_ratio", "poisson_p"]
 spikes = now[now["spike_flag"] == 1].sort_values("spike_ratio", ascending=False).head(15)
 print("\nTop spikes in the latest month:")
 print(spikes[cols].round(4).to_string(index=False))
 
 rising = now[now["expected"] >= 5].sort_values("rel_slope12", ascending=False).head(15)
 print("\nFastest rising groups (last 12 months, relative slope per month):")
-print(rising[["MAKETXT", "MODELTXT", "SYSTEM", "complaints", "slope12", "rel_slope12"]].round(3).to_string(index=False))
+print(rising[["MAKETXT", "MODELTXT", "MODEL_YEAR", "SYSTEM", "complaints", "slope12", "rel_slope12"]].round(3).to_string(index=False))
