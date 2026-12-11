@@ -290,7 +290,9 @@ export default function TimeMachineView({ simulationData, onSelectCaseStudy }) {
               Lead Time Advantage
             </div>
             <div className="text-xl font-bold text-white mt-1">
-              +{simulationData?.lead_time_months} Months Ahead
+              {simulationData?.lead_time_months != null
+                ? `+${simulationData.lead_time_months} Months Ahead`
+                : 'Historical Recall'}
             </div>
             <div className="text-[11px] text-zinc-400 mt-1">
               Recall Announced: <span className="text-zinc-200">{simulationData?.official_recall_date}</span>
