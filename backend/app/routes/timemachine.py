@@ -24,7 +24,7 @@ def _spike_to_score(feat: MonthlyFeature) -> float:
 @router.get("/{entity_id}", response_model=TimeMachineData)
 def get_time_machine_simulation(entity_id: str, db: Session = Depends(get_db)):
     """
-    Returns month-by-month historical complaint buildup and risk score evolution
+    Returns month-by-month historical complaint buildup and risk/spike evolution
     from PostgreSQL (falling back to mock data only if the entity isn't in DB).
     """
     entity = db.scalar(select(Entity).where(Entity.entity_id == entity_id))
@@ -60,14 +60,26 @@ def get_time_machine_simulation(entity_id: str, db: Session = Depends(get_db)):
     timeline = []
     first_detected_date: Optional[str] = None
     latest_factors: list[RiskFactor] = []
+    has_model_scores = False
 
     for feat in features:
         pred = pred_by_month.get(feat.month)
-        score = pred.risk_score if (pred and pred.risk_score is not None) else _spike_to_score(feat)
-        month_str = feat.month.strftime("%Y-%m")
-        timeline.append(TimelinePoint(month=month_str, complaints=feat.complaints, risk_score=float(score)))
+        score = pred.risk_score if (pred and pred.risk_score is not None) else None
+        if score is not None:
+            has_model_scores = True
 
-        if first_detected_date is None and (score >= 0.60 or feat.spike_flag == 1):
+        month_str = feat.month.strftime("%Y-%m")
+        timeline.append(
+            TimelinePoint(
+                month=month_str,
+                complaints=feat.complaints,
+                risk_score=float(score) if score is not None else None,
+                spike_ratio=feat.spike_ratio,
+                spike_flag=feat.spike_flag,
+            )
+        )
+
+        if first_detected_date is None and ((score is not None and score >= 0.60) or feat.spike_flag == 1):
             first_detected_date = month_str
 
         if pred and pred.top_risk_factors:
@@ -115,4 +127,5 @@ def get_time_machine_simulation(entity_id: str, db: Session = Depends(get_db)):
         lead_time_months=lead_time_months,
         monthly_timeline=timeline,
         top_risk_factors=latest_factors,
+        ranking_source="model" if has_model_scores else "spike_baseline",
     )

@@ -11,7 +11,9 @@ class RiskFactor(BaseModel):
 class TimelinePoint(BaseModel):
     month: str
     complaints: int
-    risk_score: float
+    risk_score: Optional[float] = None
+    spike_ratio: Optional[float] = None
+    spike_flag: Optional[int] = None
 
 
 class OfficialRecall(BaseModel):
@@ -54,6 +56,7 @@ class TimeMachineData(BaseModel):
     lead_time_months: Optional[int] = None
     monthly_timeline: List[TimelinePoint]
     top_risk_factors: List[RiskFactor]
+    ranking_source: Optional[str] = None  # model or spike_baseline
 
 
 class MakeCount(BaseModel):
