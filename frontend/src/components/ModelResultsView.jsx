@@ -77,9 +77,9 @@ export default function ModelResultsView({ results, loading, error, onRetry }) {
     return (
       <div className="flex flex-col items-center justify-center gap-2 py-20 bg-zinc-900 border border-zinc-800/60 rounded-lg text-center">
         <FlaskConical className="w-6 h-6 text-zinc-400" />
-        <div className="text-sm font-semibold text-zinc-100">No evaluation results loaded yet</div>
+        <div className="text-sm font-semibold text-zinc-100">Model evaluation in progress</div>
         <div className="text-[12px] text-zinc-400 max-w-md">
-          Results appear here once the ML team&apos;s model_results.csv is loaded with scripts.load_model_results.
+          Results will appear here once the models are trained and evaluated.
         </div>
       </div>
     );
