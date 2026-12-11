@@ -16,15 +16,19 @@ export default function StatusBanner({ errors, onRetry, retrying }) {
         <Icon className="w-4 h-4 text-red-400 mt-0.5 shrink-0" />
         <div className="min-w-0">
           <div className="text-[13px] font-semibold text-red-200">
-            {offline ? 'API unreachable. No data is shown until it responds.' : 'Some data could not be loaded.'}
+            {offline ? "Can't reach the server" : 'Some data could not be loaded.'}
           </div>
-          <ul className="mt-1 space-y-0.5">
-            {errors.map(({ label, error }) => (
-              <li key={label} className="text-[12px] text-red-200/80">
-                {label}: {error?.kind === 'http' ? `${error.message} (HTTP ${error.status})` : error?.message}
-              </li>
-            ))}
-          </ul>
+          {offline ? (
+            <div className="mt-1 text-[12px] text-red-200/80">Check that the API is running, then retry.</div>
+          ) : (
+            <ul className="mt-1 space-y-0.5">
+              {errors.map(({ label, error }) => (
+                <li key={label} className="text-[12px] text-red-200/80">
+                  {label}: {error?.kind === 'http' ? `${error.message} (HTTP ${error.status})` : error?.message}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
       <button

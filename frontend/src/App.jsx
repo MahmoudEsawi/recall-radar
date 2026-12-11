@@ -138,6 +138,7 @@ export default function App() {
           maxMonth={overview.data?.latest_available_month}
           onAsOfChange={changeAsOf}
           pickerDisabled={MONTHLESS_VIEWS.has(activeView)}
+          monthLoading={overview.loading && !overview.data}
           rankingSource={overview.data?.ranking_source}
           isMock={overview.data?.is_mock || alerts.some(a => a.is_mock)}
         />
