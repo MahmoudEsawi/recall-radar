@@ -6,9 +6,11 @@ export default function RecentActivity({ alerts }) {
     {
       type: 'alert',
       msg: `${a.make} ${a.model} (${a.year}) — ${a.component}`,
-      detail: `Risk score reached ${(a.risk_score * 100).toFixed(0)}%`,
+      detail: a.risk_score != null
+        ? `Risk score reached ${(a.risk_score * 100).toFixed(0)}%`
+        : (a.spike_ratio != null ? `Complaint spike ${a.spike_ratio.toFixed(1)}x above baseline` : `${a.complaint_count} complaints recorded`),
       time: a.as_of_date,
-      severity: a.risk_category,
+      severity: a.risk_category || a.severity || 'LOW',
     },
     ...(a.official_recall?.recalled ? [{
       type: 'recall',
