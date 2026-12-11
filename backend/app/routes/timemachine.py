@@ -12,6 +12,15 @@ from app.schemas import RiskFactor, TimeMachineData, TimelinePoint
 router = APIRouter(prefix="/timemachine", tags=["Time Machine"])
 
 
+def _spike_to_score(feat: MonthlyFeature) -> float:
+    if feat.spike_flag == 1:
+        ratio = feat.spike_ratio or 2.0
+        return round(min(0.95, max(0.65, ratio / 5.0)), 2)
+    if feat.spike_ratio is not None:
+        return round(min(0.60, max(0.05, feat.spike_ratio / 5.0)), 2)
+    return 0.10
+
+
 @router.get("/{entity_id}", response_model=TimeMachineData)
 def get_time_machine_simulation(entity_id: str, db: Session = Depends(get_db)):
     """
