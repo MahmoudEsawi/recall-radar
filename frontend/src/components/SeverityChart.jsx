@@ -59,7 +59,7 @@ export default function SeverityChart({ overview, loading }) {
               <XAxis dataKey="severity" tick={{ fill: '#a1a1aa', fontSize: 11 }} axisLine={{ stroke: '#3f3f46' }} tickLine={false} />
               <YAxis tick={{ fill: '#a1a1aa', fontSize: 10 }} axisLine={false} tickLine={false} allowDecimals={false} />
               <Tooltip content={<CustomTooltip />} cursor={{ fill: 'rgba(255,255,255,0.04)' }} />
-              <Bar dataKey="count" name="Groups" radius={[3, 3, 0, 0]} maxBarSize={40}>
+              <Bar dataKey="count" name="Groups" radius={[3, 3, 0, 0]} maxBarSize={40} isAnimationActive={false}>
                 {data.map((entry) => <Cell key={entry.severity} fill={entry.fill} fillOpacity={0.85} />)}
                 <LabelList dataKey="count" position="top" fill="#d4d4d8" fontSize={11} />
               </Bar>
