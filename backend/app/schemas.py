@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import Dict, List, Optional
 from pydantic import BaseModel
 
 
@@ -56,6 +56,11 @@ class TimeMachineData(BaseModel):
     top_risk_factors: List[RiskFactor]
 
 
+class MakeCount(BaseModel):
+    make: str
+    groups: int
+
+
 class Overview(BaseModel):
     as_of_date: Optional[str] = None
     ranking_source: Optional[str] = None
@@ -65,7 +70,11 @@ class Overview(BaseModel):
     complaints_last_month: int = 0
     complaints_change_pct: Optional[float] = None  # null when last month is 0
     recalls_last_12m: int = 0
+    earliest_available_month: Optional[str] = None
     latest_available_month: Optional[str] = None
+    severity_counts: Dict[str, int] = {}  # CRITICAL, HIGH, MODERATE, LOW
+    severity_source: Optional[str] = None  # model or rule-based
+    makes: List[MakeCount] = []
     is_mock: bool = False
 
 

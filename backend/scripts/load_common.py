@@ -43,6 +43,33 @@ FEATURE_COLUMNS = {
     "spike_flag": "spike_flag",
 }
 
+PREDICTION_COLUMNS = {
+    "make": "make",
+    "model": "model",
+    "model_year": "model_year",
+    "system": "system",
+    "month": "month",
+    "risk_score": "risk_score",
+    "risk_category": "risk_category",
+    "predicted_recall_12m": "predicted_recall_12m",
+    "model_version": "model_version",
+}
+PREDICTION_OPTIONAL_COLUMNS = {"top_risk_factors": "top_risk_factors"}
+
+MODEL_RESULT_COLUMNS = {
+    "model_name": "model_name",
+    "model_version": "model_version",
+    "eval_start": "eval_start",
+    "eval_end": "eval_end",
+    "pr_auc": "pr_auc",
+    "roc_auc": "roc_auc",
+    "precision_at_k": "precision_at_k",
+    "k": "k",
+    "false_alerts_per_month": "false_alerts_per_month",
+    "median_lead_time_months": "median_lead_time_months",
+}
+MODEL_RESULT_OPTIONAL_COLUMNS = {"notes": "notes"}
+
 # FLAT_CMPL.txt has no header; positions follow the NHTSA layout (CMPL.txt).
 COMPLAINT_RAW_COLUMNS = {
     0: "cmplid",
@@ -122,17 +149,22 @@ class LoadReport:
             print(f"  note      {note}")
 
 
-def iter_table(path: Path, columns: Sequence[str], chunksize: int) -> Iterator[pd.DataFrame]:
-    """Chunked read of a parquet or CSV file, only the given columns."""
+def iter_table(path: Path, columns: Sequence[str], chunksize: int,
+               optional: Sequence[str] = ()) -> Iterator[pd.DataFrame]:
+    """Chunked read of a parquet or CSV file, only the given columns (optional ones when present)."""
     path = Path(path)
     if path.suffix == ".parquet":
         pf = pq.ParquetFile(path)
-        _require_columns(path, columns, pf.schema_arrow.names)
-        for batch in pf.iter_batches(batch_size=chunksize, columns=list(columns)):
+        available = pf.schema_arrow.names
+        _require_columns(path, columns, available)
+        wanted = list(columns) + [c for c in optional if c in available]
+        for batch in pf.iter_batches(batch_size=chunksize, columns=wanted):
             yield batch.to_pandas()
     elif path.suffix == ".csv":
-        _require_columns(path, columns, pd.read_csv(path, nrows=0).columns)
-        yield from pd.read_csv(path, usecols=list(columns), dtype=str, chunksize=chunksize)
+        available = pd.read_csv(path, nrows=0).columns
+        _require_columns(path, columns, available)
+        wanted = list(columns) + [c for c in optional if c in available]
+        yield from pd.read_csv(path, usecols=wanted, dtype=str, chunksize=chunksize)
     else:
         raise LoadError(f"Unsupported file type: {path.name} (expected .parquet or .csv)")
 
@@ -181,6 +213,27 @@ def normalize_keys(frame: pd.DataFrame, report: LoadReport, system_column: str) 
     frame["model_year"] = year.loc[frame.index].astype(int)
     frame["system"] = system.loc[frame.index].astype(object)
     return frame
+
+
+def blank(values: pd.Series) -> pd.Series:
+    return values.isna() | (values.astype("string").str.strip() == "")
+
+
+def parse_iso_dates(values: pd.Series) -> pd.Series:
+    """ISO dates from text, or dates/timestamps as read from parquet. NaT where invalid."""
+    if pd.api.types.is_object_dtype(values) or pd.api.types.is_string_dtype(values):
+        return pd.to_datetime(values.astype("string").str.strip(), format="ISO8601", errors="coerce")
+    return pd.to_datetime(values, errors="coerce")
+
+
+def parse_first_of_month(frame: pd.DataFrame, report: LoadReport, column: str = "month"):
+    """Reject invalid months and months not on the first day; return the kept rows and their months."""
+    month = parse_iso_dates(frame[column])
+    frame = report.reject(frame, month.isna(), "invalid month")
+    month = month.loc[frame.index]
+    frame = report.reject(frame, (month.dt.day != 1) | (month != month.dt.normalize()),
+                          "month not first of month")
+    return frame, month.loc[frame.index]
 
 
 def parse_yyyymmdd(values: pd.Series) -> pd.Series:

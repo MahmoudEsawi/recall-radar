@@ -116,6 +116,8 @@ def test_empty_database(client):
     overview = client.get("/api/overview").json()
     assert overview["groups_monitored"] == 0 and overview["as_of_date"] is None
     assert overview["complaints_change_pct"] is None and overview["is_mock"] is False
+    assert overview["severity_counts"] == {"CRITICAL": 0, "HIGH": 0, "MODERATE": 0, "LOW": 0}
+    assert overview["earliest_available_month"] is None and overview["severity_source"] is None
     assert client.get("/api/overview?as_of=2019-04").json()["groups_monitored"] == 0
     assert client.get("/api/vehicles/anything").status_code == 404
     assert client.get("/api/model-results").json() == []
@@ -130,7 +132,11 @@ def test_alerts_spike_ranking(client, data):
     assert first["severity"] == "HIGH" and first["severity_source"] == "rule-based"
     assert first["spike_ratio"] == 4.0 and first["complaint_count"] == 7
     assert first["as_of_date"] == "2019-04" and first["is_mock"] is False
-    assert first["sample_complaints"] == ["crash", "newest", "april"]
+    assert first["sample_complaints"] == []
+    detail = client.get("/api/vehicles/a_spike_big?as_of=2019-04").json()
+    assert detail["sample_complaints"] == ["crash", "newest", "april"]
+    # Rule-based factors still use the sample counts without the texts.
+    assert first["top_risk_factors"] == detail["top_risk_factors"]
 
 
 @pytest.mark.parametrize("severity, expected", [
@@ -143,6 +149,20 @@ def test_severity_spike_mapping(client, data, severity, expected):
     response = client.get(f"/api/alerts?as_of=2019-04&severity={severity}")
     assert _ids(response) == expected
     assert {row["severity_source"] for row in response.json()} == {"rule-based"}
+
+
+def test_moderate_needs_minimum_complaints(client, data, db):
+    """A high ratio on fewer than 5 complaints is LOW, in alerts, the filter and severity_counts alike."""
+    with db.begin() as conn:
+        fk = _add_entity(conn, "f_ratio_few", 1)
+        conn.execute(insert(MonthlyFeature), [_feature(fk, APR, 4, 0, 6.0)])
+    alerts = {a["entity_id"]: a for a in client.get("/api/alerts?as_of=2019-04").json()}
+    assert alerts["f_ratio_few"]["severity"] == "LOW"
+    assert alerts["c_moderate"]["severity"] == "MODERATE"  # exactly 5 complaints
+    assert _ids(client.get("/api/alerts?as_of=2019-04&severity=MODERATE")) == ["c_moderate"]
+    assert "f_ratio_few" in _ids(client.get("/api/alerts?as_of=2019-04&severity=LOW"))
+    counts = client.get("/api/overview?as_of=2019-04").json()["severity_counts"]
+    assert counts == {"CRITICAL": 0, "HIGH": 2, "MODERATE": 1, "LOW": 3}
 
 
 def test_severity_invalid(client, data):
@@ -222,15 +242,42 @@ def test_overview_spike_mode(client, data):
     assert body == {
         "as_of_date": "2019-04", "ranking_source": "spike_baseline", "groups_monitored": 5,
         "groups_flagged": 2, "complaints_this_month": 25, "complaints_last_month": 10,
-        "complaints_change_pct": 150.0, "recalls_last_12m": 1, "latest_available_month": "2019-05",
+        "complaints_change_pct": 150.0, "recalls_last_12m": 1, "earliest_available_month": "2019-03",
+        "latest_available_month": "2019-05",
+        "severity_counts": {"CRITICAL": 0, "HIGH": 2, "MODERATE": 1, "LOW": 2},
+        "severity_source": "rule-based", "makes": [{"make": "FORD", "groups": 3}, {"make": "HONDA", "groups": 2}],
         "is_mock": False,
     }
+
+
+def test_overview_makes_follow_as_of_month(client, data, db):
+    with db.begin() as conn:
+        fk = conn.scalar(insert(Entity).returning(Entity.id), {
+            "entity_id": "kia_only_may", "make": "KIA", "model": "SOUL", "model_year": 2016,
+            "system": "SUSPENSION", "source": "nhtsa"})
+        conn.execute(insert(MonthlyFeature), [_feature(fk, MAY, 3)])
+    april = client.get("/api/overview?as_of=2019-04").json()["makes"]
+    may = client.get("/api/overview?as_of=2019-05").json()["makes"]
+    assert [m["make"] for m in april] == ["FORD", "HONDA"]
+    assert may == [{"make": "FORD", "groups": 3}, {"make": "HONDA", "groups": 2}, {"make": "KIA", "groups": 1}]
+    assert client.get("/api/overview?as_of=2018-01").json()["makes"] == []
 
 
 def test_overview_model_mode(client, data):
     body = client.get("/api/overview?as_of=2019-05").json()
     assert body["ranking_source"] == "model" and body["groups_flagged"] == 1
     assert body["recalls_last_12m"] == 2
+    assert body["severity_counts"] == {"CRITICAL": 1, "HIGH": 0, "MODERATE": 0, "LOW": 1}
+    assert body["severity_source"] == "model"
+
+
+def test_overview_severity_counts_match_alerts(client, data):
+    for as_of in ("2019-04", "2019-05"):
+        counts = client.get(f"/api/overview?as_of={as_of}").json()["severity_counts"]
+        alerts = client.get(f"/api/alerts?as_of={as_of}").json()
+        assert sum(counts.values()) == len(alerts)
+        for severity, n in counts.items():
+            assert sum(a["severity"] == severity for a in alerts) == n, (as_of, severity)
 
 
 def test_model_results(client, db):
@@ -271,6 +318,15 @@ def test_no_future_rows_leak(client, data):
     overview = client.get("/api/overview?as_of=2019-04").json()
     assert overview["complaints_this_month"] == 25 and overview["groups_flagged"] == 2
     assert overview["recalls_last_12m"] == 1
+    assert overview["severity_counts"] == {"CRITICAL": 0, "HIGH": 2, "MODERATE": 1, "LOW": 2}
+
+
+def test_no_future_predictions_leak_into_severity_counts(client, data, db):
+    """A June prediction must not change May's model-mode severity counts."""
+    with db.begin() as conn:
+        conn.execute(insert(Prediction), [_prediction(data["a_spike_big"], date(2019, 6, 1), 0.99, "CRITICAL", True)])
+    counts = client.get("/api/overview?as_of=2019-05").json()["severity_counts"]
+    assert counts == {"CRITICAL": 1, "HIGH": 0, "MODERATE": 0, "LOW": 1}
 
 
 def _add_many(db, n):
@@ -291,6 +347,7 @@ EXPECTED_STATEMENTS = [
     ("/api/vehicles/a_spike_big", 6),
     ("/api/vehicles/a_spike_big/history?as_of=2019-04", 2),
     ("/api/overview?as_of=2019-04", 2),
+    ("/api/overview?as_of=2019-05", 2),
     ("/api/overview", 3),
     ("/api/model-results", 1),
 ]
@@ -306,6 +363,8 @@ def test_statement_counts(client, data, db):
                 assert client.get(path).status_code == 200
             assert len(statements) == expected, (path, extra, statements)
     assert len(client.get("/api/alerts?as_of=2019-04").json()) == 20
+    # makes comes from the same overview statement, whatever the number of groups
+    assert sum(m["groups"] for m in client.get("/api/overview?as_of=2019-04").json()["makes"]) == 20
 
 
 def test_mock_seed_view(client, db):
@@ -315,7 +374,9 @@ def test_mock_seed_view(client, db):
     assert [a["entity_id"] for a in alerts] == [a["entity_id"] for a in expected]
     for got, want in zip(alerts, expected):
         for field in ("risk_score", "risk_category", "as_of_date", "complaint_count", "lead_time_months",
-                      "top_risk_factors", "sample_complaints", "official_recall"):
+                      "top_risk_factors", "official_recall"):
             assert got[field] == want[field], (got["entity_id"], field)
-        assert got["is_mock"] is True
+        assert got["is_mock"] is True and got["sample_complaints"] == []
+        detail = client.get(f"/api/vehicles/{got['entity_id']}").json()
+        assert detail["sample_complaints"] == want["sample_complaints"], got["entity_id"]
     assert client.get("/api/overview").json()["is_mock"] is True

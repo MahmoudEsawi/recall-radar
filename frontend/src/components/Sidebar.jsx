@@ -1,13 +1,13 @@
 import React from 'react';
-import {
-  AlertTriangle, BarChart3, Clock, Search, Bell, ChevronDown
-} from 'lucide-react';
+import { AlertTriangle, BarChart3, Clock, FlaskConical } from 'lucide-react';
+import { fmtMonth } from '../utils/format';
 
-export default function Sidebar({ activeView, setActiveView }) {
+export default function Sidebar({ activeView, setActiveView, latestMonth, isMock }) {
   const navItems = [
     { id: 'overview', label: 'Overview', icon: BarChart3 },
     { id: 'alerts', label: 'Active Alerts', icon: AlertTriangle },
     { id: 'timemachine', label: 'Time Machine', icon: Clock },
+    { id: 'modelresults', label: 'Model Results', icon: FlaskConical },
   ];
 
   return (
@@ -44,11 +44,6 @@ export default function Sidebar({ activeView, setActiveView }) {
             >
               <Icon className="w-4 h-4 shrink-0" />
               {label}
-              {id === 'alerts' && (
-                <span className="ml-auto text-[10px] bg-red-500/15 text-red-400 px-1.5 py-0.5 rounded font-semibold">
-                  4
-                </span>
-              )}
             </button>
           );
         })}
@@ -56,12 +51,14 @@ export default function Sidebar({ activeView, setActiveView }) {
 
       {/* Footer */}
       <div className="px-4 py-3 border-t border-zinc-800/60">
-        <div className="text-[10px] text-zinc-600">
-          Data source: NHTSA ODI
+        <div className="text-[10px] text-zinc-400">
+          {isMock ? 'Data source: mock seed' : 'Data source: NHTSA ODI'}
         </div>
-        <div className="text-[10px] text-zinc-600">
-          Last sync: 12 Nov 2026
-        </div>
+        {latestMonth && (
+          <div className="text-[10px] text-zinc-400">
+            Data through {fmtMonth(latestMonth)}
+          </div>
+        )}
       </div>
     </aside>
   );

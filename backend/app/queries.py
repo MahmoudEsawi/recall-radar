@@ -9,7 +9,7 @@ from datetime import date
 from typing import Dict, List, Optional, Sequence, Union
 
 from sqlalchemy import Select, and_, case, false, func, literal, null, or_, select
-from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.dialects.postgresql import aggregate_order_by, distinct_on
 from sqlalchemy.orm import Session
 
 from app.db.models import Complaint, Entity, ModelResult, MonthlyFeature, Prediction, Recall
@@ -72,6 +72,7 @@ RANKING_MODEL = "model"
 RANKING_SPIKE = "spike_baseline"
 SEVERITIES = ("CRITICAL", "HIGH", "MODERATE", "LOW")
 SPIKE_MODERATE_RATIO = 1.5
+SPIKE_MIN_COMPLAINTS = 5  # same minimum the time-series spike flag uses
 SAMPLE_SIZE = 3
 
 
@@ -106,6 +107,18 @@ def _month_features(as_of: AsOf):
     return features_upto(select(MonthlyFeature), as_of).where(MonthlyFeature.month == as_of.month).subquery("cur")
 
 
+def _rule_severity(cur):
+    """Rule-based severity from spike data, used by alerts, the severity filter and severity_counts.
+    CRITICAL and HIGH both mean spike_flag = 1."""
+    return case(
+        (cur.c.entity_fk.is_(None), null()),
+        (cur.c.spike_flag == 1, literal("HIGH")),
+        (and_(cur.c.spike_ratio >= SPIKE_MODERATE_RATIO, cur.c.complaints >= SPIKE_MIN_COMPLAINTS),
+         literal("MODERATE")),
+        else_=literal("LOW"),
+    )
+
+
 def _alert_select(
     as_of: AsOf, source: str, *, entity_fk: Optional[int] = None, make: Optional[str] = None,
     category: Optional[str] = None, severity: Optional[str] = None, limit: Optional[int] = None,
@@ -117,13 +130,7 @@ def _alert_select(
         .where(MonthlyFeature.entity_fk == Entity.id)
         .scalar_subquery()
     )
-    # Rule-based severity from spike data. CRITICAL and HIGH both mean spike_flag = 1.
-    rule_severity = case(
-        (cur.c.entity_fk.is_(None), null()),
-        (cur.c.spike_flag == 1, literal("HIGH")),
-        (cur.c.spike_ratio >= SPIKE_MODERATE_RATIO, literal("MODERATE")),
-        else_=literal("LOW"),
-    )
+    rule_severity = _rule_severity(cur)
     columns = [
         Entity.id.label("fk"), Entity.entity_id, Entity.make, Entity.model, Entity.model_year,
         Entity.system, Entity.source, cumulative.label("complaint_count"),
@@ -171,8 +178,9 @@ def _alert_select(
     return stmt
 
 
-def sample_complaints(db: Session, as_of: AsOf, entity_fks: Sequence[int]) -> Dict[int, dict]:
-    """Up to SAMPLE_SIZE complaints per entity (severe first, then newest) plus counts over the whole sample."""
+def sample_complaints(db: Session, as_of: AsOf, entity_fks: Sequence[int], texts: bool = True) -> Dict[int, dict]:
+    """Up to SAMPLE_SIZE complaints per entity (severe first, then newest) plus counts over the whole sample.
+    With texts=False only the counts are read."""
     if not entity_fks:
         return {}
     crash_fire = or_(Complaint.crash.is_(True), Complaint.fire.is_(True))
@@ -180,7 +188,7 @@ def sample_complaints(db: Session, as_of: AsOf, entity_fks: Sequence[int]) -> Di
     by_entity = {"partition_by": Complaint.entity_fk}
     ranked = complaints_upto(
         select(
-            Complaint.entity_fk, Complaint.cdescr,
+            Complaint.entity_fk, (Complaint.cdescr if texts else null()).label("cdescr"),
             func.row_number().over(
                 order_by=(case((or_(crash_fire, injury), 1), else_=0).desc(),
                           Complaint.complaint_date.desc(), Complaint.cmplid.desc()),
@@ -193,7 +201,7 @@ def sample_complaints(db: Session, as_of: AsOf, entity_fks: Sequence[int]) -> Di
         as_of,
     ).subquery("ranked")
     rows = db.execute(
-        select(ranked).where(ranked.c.rn <= SAMPLE_SIZE).order_by(ranked.c.entity_fk, ranked.c.rn)
+        select(ranked).where(ranked.c.rn <= (SAMPLE_SIZE if texts else 1)).order_by(ranked.c.entity_fk, ranked.c.rn)
     ).all()
     samples: Dict[int, dict] = {}
     for row in rows:
@@ -259,11 +267,11 @@ def _rule_based_factors(row, sample: Optional[dict]) -> List[dict]:
     return sorted(factors, key=lambda f: _IMPACT_ORDER[f["impact"]])
 
 
-def _build_alerts(db: Session, as_of: AsOf, source: str, stmt: Select) -> List[dict]:
+def _build_alerts(db: Session, as_of: AsOf, source: str, stmt: Select, texts: bool = True) -> List[dict]:
     """Shared row builder: main query, then one batched query each for samples and recalls."""
     rows = db.execute(stmt).all()
     fks = [row.fk for row in rows]
-    samples = sample_complaints(db, as_of, fks)
+    samples = sample_complaints(db, as_of, fks, texts=texts)
     recalls = known_recall(db, as_of, fks)
 
     alerts = []
@@ -307,10 +315,11 @@ def latest_alerts(
     db: Session, as_of: AsOf, *, make: Optional[str] = None, category: Optional[str] = None,
     severity: Optional[str] = None, limit: int = 50,
 ) -> List[dict]:
-    """Alerts as of a month. In model mode, entities without a scored prediction are left out."""
+    """Alerts as of a month. In model mode, entities without a scored prediction are left out.
+    sample_complaints is always empty here; the vehicle endpoint returns the texts."""
     source = ranking_source(db, as_of)
     stmt = _alert_select(as_of, source, make=make, category=category, severity=severity, limit=limit)
-    return _build_alerts(db, as_of, source, stmt)
+    return _build_alerts(db, as_of, source, stmt, texts=False)
 
 
 def _entity_by_slug(db: Session, entity_id: str) -> Optional[Entity]:
@@ -351,7 +360,35 @@ def vehicle_history(db: Session, entity_id: str, as_of: AsOf) -> Optional[dict]:
 def empty_overview() -> dict:
     return {"as_of_date": None, "ranking_source": None, "groups_monitored": 0, "groups_flagged": 0,
             "complaints_this_month": 0, "complaints_last_month": 0, "complaints_change_pct": None,
-            "recalls_last_12m": 0, "latest_available_month": None, "is_mock": False}
+            "recalls_last_12m": 0, "earliest_available_month": None, "latest_available_month": None,
+            "severity_counts": dict.fromkeys(SEVERITIES, 0), "severity_source": None, "makes": [],
+            "is_mock": False}
+
+
+def _severity_counts(as_of: AsOf, source: str):
+    """Scalar subquery: JSON object of severity -> number of groups, same rows as the alerts."""
+    if source == RANKING_MODEL:
+        pred = _latest_predictions(as_of)
+        severity = func.upper(pred.c.risk_category)
+        grouped = select(severity.label("severity"), func.count().label("n")).select_from(pred)
+    else:
+        cur = _month_features(as_of)
+        severity = _rule_severity(cur)
+        grouped = select(severity.label("severity"), func.count().label("n")).select_from(cur)
+    grouped = grouped.where(severity.is_not(None)).group_by(severity).subquery()
+    return select(func.json_object_agg(grouped.c.severity, grouped.c.n)).scalar_subquery()
+
+
+def _makes(as_of: AsOf):
+    """Scalar subquery: JSON list of {make, groups} for groups with data in the as_of month, sorted by make."""
+    cur = _month_features(as_of)
+    grouped = (
+        select(Entity.make.label("make"), func.count().label("groups"))
+        .select_from(cur).join(Entity, Entity.id == cur.c.entity_fk)
+        .group_by(Entity.make).subquery()
+    )
+    item = func.json_build_object("make", grouped.c.make, "groups", grouped.c.groups)
+    return select(func.json_agg(aggregate_order_by(item, grouped.c.make))).scalar_subquery()
 
 
 def overview_kpis(db: Session, as_of: AsOf) -> dict:
@@ -376,7 +413,10 @@ def overview_kpis(db: Session, as_of: AsOf) -> dict:
         month_total(_months_back(as_of.month, 1)).label("last_month"),
         recalls_known(select(func.count(Recall.campno.distinct())), as_of)
         .where(Recall.recall_date >= _months_back(as_of.month, 11)).scalar_subquery().label("recalls"),
+        select(func.min(MonthlyFeature.month)).scalar_subquery().label("earliest"),
         select(func.max(MonthlyFeature.month)).scalar_subquery().label("latest"),
+        _severity_counts(as_of, source).label("severity_counts"),
+        _makes(as_of).label("makes"),
         select(Entity.id).where(Entity.source == "mock").exists().label("is_mock"),
     )).one()
 
@@ -387,7 +427,11 @@ def overview_kpis(db: Session, as_of: AsOf) -> dict:
         "complaints_this_month": this_month, "complaints_last_month": previous,
         "complaints_change_pct": round((this_month - previous) / previous * 100, 1) if previous else None,
         "recalls_last_12m": row.recalls,
+        "earliest_available_month": row.earliest.strftime("%Y-%m") if row.earliest else None,
         "latest_available_month": row.latest.strftime("%Y-%m") if row.latest else None,
+        "severity_counts": {sev: int((row.severity_counts or {}).get(sev, 0)) for sev in SEVERITIES},
+        "severity_source": "model" if source == RANKING_MODEL else "rule-based",
+        "makes": row.makes or [],
         "is_mock": bool(row.is_mock),
     }
 
