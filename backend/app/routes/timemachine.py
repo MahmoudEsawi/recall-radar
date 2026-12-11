@@ -12,6 +12,5 @@ def get_time_machine_simulation(entity_id: str):
     for the interactive 'Time Machine' slider presentation.
     """
     if entity_id not in MOCK_TIME_MACHINE:
-        # Default fallback to Ford Explorer simulation
-        return MOCK_TIME_MACHINE["ford_explorer_2016_suspension"]
+        raise HTTPException(status_code=404, detail="Vehicle entity not found")
     return MOCK_TIME_MACHINE[entity_id]
