@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X, CheckCircle, ArrowRight, Printer, FileText, Wrench, RefreshCw, AlertCircle } from 'lucide-react';
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -56,16 +56,21 @@ function Stat({ label, value, hint }) {
   );
 }
 
-// NHTSA complaint texts run up to ~2,000 characters; long ones are clamped until expanded.
-const EXCERPT_CLAMP_CHARS = 400;
-
+// NHTSA complaint texts run up to ~2,000 characters; excerpts are clamped to five lines until expanded.
 function Excerpt({ text }) {
+  const ref = useRef(null);
   const [expanded, setExpanded] = useState(false);
-  const long = text.length > EXCERPT_CLAMP_CHARS;
+  const [overflows, setOverflows] = useState(false);
+
+  // The toggle only shows when the clamp actually hides text.
+  useLayoutEffect(() => {
+    if (!expanded && ref.current) setOverflows(ref.current.scrollHeight > ref.current.clientHeight + 1);
+  }, [text, expanded]);
+
   return (
     <blockquote className="p-3 rounded-lg bg-zinc-900/40 border border-zinc-800/50 text-xs text-zinc-300 leading-relaxed">
-      <div className={long && !expanded ? 'line-clamp-5 print:line-clamp-none' : ''}>{text}</div>
-      {long && (
+      <div ref={ref} className={expanded ? '' : 'line-clamp-5 print:line-clamp-none'}>{text}</div>
+      {(overflows || expanded) && (
         <button
           onClick={() => setExpanded((e) => !e)}
           className="mt-1.5 text-[11px] font-medium text-blue-300 hover:text-blue-200 print:hidden"
@@ -77,7 +82,7 @@ function Excerpt({ text }) {
   );
 }
 
-const SpikeDot =({ cx, cy, payload }) => (
+const SpikeDot = ({ cx, cy, payload }) => (
   payload?.spike_flag === 1
     ? <circle cx={cx} cy={cy} r={4} fill="#ef4444" stroke="#09090b" strokeWidth={1.5} />
     : null
