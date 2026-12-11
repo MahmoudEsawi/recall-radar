@@ -56,16 +56,19 @@ export default function TimeMachineView({ simulationData, onSelectCaseStudy }) {
     return () => clearInterval(intervalRef.current);
   }, [playing, maxStep]);
 
+  const hasModelScore = current.risk_score !== null && current.risk_score !== undefined;
   const chartData = timeline.slice(0, step + 1).map(d => ({
     ...d,
-    risk_pct: Math.round(d.risk_score * 100),
+    risk_pct: d.risk_score != null ? Math.round(d.risk_score * 100) : null,
   }));
 
   const riskScore = current.risk_score || 0;
   const riskPct = Math.round(riskScore * 100);
+  const spikeRatio = current.spike_ratio;
+  const barPct = hasModelScore ? riskPct : Math.min(100, Math.round((spikeRatio || 0) * 20));
 
-  const isWarning = riskScore >= 0.60;
-  const isCritical = riskScore >= 0.75;
+  const isWarning = hasModelScore ? riskScore >= 0.60 : (spikeRatio != null && spikeRatio >= 1.5);
+  const isCritical = hasModelScore ? riskScore >= 0.75 : current.spike_flag === 1;
 
   return (
     <div className="space-y-4">
@@ -243,9 +246,11 @@ export default function TimeMachineView({ simulationData, onSelectCaseStudy }) {
               <span className={`text-4xl font-extrabold tabular-nums ${
                 isCritical ? 'text-red-400' : isWarning ? 'text-amber-400' : 'text-zinc-300'
               }`}>
-                {riskPct}%
+                {hasModelScore ? `${riskPct}%` : (spikeRatio != null ? `${spikeRatio.toFixed(1)}x` : '—')}
               </span>
-              <span className="text-xs text-zinc-500">recall probability</span>
+              <span className="text-xs text-zinc-500">
+                {hasModelScore ? 'recall probability' : 'spike ratio (rule-based)'}
+              </span>
             </div>
 
             <div className="w-full h-2 rounded-full bg-zinc-800 overflow-hidden mb-3">
@@ -253,7 +258,7 @@ export default function TimeMachineView({ simulationData, onSelectCaseStudy }) {
                 className={`h-full transition-all duration-300 ${
                   isCritical ? 'bg-red-500' : isWarning ? 'bg-amber-500' : 'bg-blue-500'
                 }`}
-                style={{ width: `${riskPct}%` }}
+                style={{ width: `${barPct}%` }}
               />
             </div>
 
@@ -290,7 +295,9 @@ export default function TimeMachineView({ simulationData, onSelectCaseStudy }) {
               Lead Time Advantage
             </div>
             <div className="text-xl font-bold text-white mt-1">
-              +{simulationData?.lead_time_months} Months Ahead
+              {simulationData?.lead_time_months != null
+                ? `+${simulationData.lead_time_months} Months Ahead`
+                : 'Historical Recall'}
             </div>
             <div className="text-[11px] text-zinc-400 mt-1">
               Recall Announced: <span className="text-zinc-200">{simulationData?.official_recall_date}</span>
