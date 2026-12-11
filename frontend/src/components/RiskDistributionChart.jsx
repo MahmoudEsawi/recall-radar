@@ -18,15 +18,22 @@ const CustomTooltip = ({ active, payload, label }) => {
 };
 
 export default function RiskDistributionChart({ alerts }) {
-  // Build distribution data
-  const distribution = [
-    { range: '90-100', count: alerts.filter(a => a.risk_score >= 0.9).length, color: '#ef4444' },
-    { range: '80-89', count: alerts.filter(a => a.risk_score >= 0.8 && a.risk_score < 0.9).length, color: '#f97316' },
-    { range: '70-79', count: alerts.filter(a => a.risk_score >= 0.7 && a.risk_score < 0.8).length, color: '#f59e0b' },
-    { range: '60-69', count: alerts.filter(a => a.risk_score >= 0.6 && a.risk_score < 0.7).length, color: '#eab308' },
-    { range: '40-59', count: alerts.filter(a => a.risk_score >= 0.4 && a.risk_score < 0.6).length, color: '#3b82f6' },
-    { range: '0-39', count: alerts.filter(a => a.risk_score < 0.4).length, color: '#6b7280' },
-  ];
+  const scored = alerts.filter(a => a.risk_score !== null && a.risk_score !== undefined);
+  const distribution = scored.length > 0
+    ? [
+        { range: '90-100', count: scored.filter(a => a.risk_score >= 0.9).length, color: '#ef4444' },
+        { range: '80-89', count: scored.filter(a => a.risk_score >= 0.8 && a.risk_score < 0.9).length, color: '#f97316' },
+        { range: '70-79', count: scored.filter(a => a.risk_score >= 0.7 && a.risk_score < 0.8).length, color: '#f59e0b' },
+        { range: '60-69', count: scored.filter(a => a.risk_score >= 0.6 && a.risk_score < 0.7).length, color: '#eab308' },
+        { range: '40-59', count: scored.filter(a => a.risk_score >= 0.4 && a.risk_score < 0.6).length, color: '#3b82f6' },
+        { range: '0-39', count: scored.filter(a => a.risk_score < 0.4).length, color: '#6b7280' },
+      ]
+    : [
+        { range: 'CRITICAL', count: alerts.filter(a => (a.risk_category || a.severity) === 'CRITICAL').length, color: '#ef4444' },
+        { range: 'HIGH', count: alerts.filter(a => (a.risk_category || a.severity) === 'HIGH').length, color: '#f59e0b' },
+        { range: 'MODERATE', count: alerts.filter(a => (a.risk_category || a.severity) === 'MODERATE').length, color: '#3b82f6' },
+        { range: 'LOW', count: alerts.filter(a => (a.risk_category || a.severity) === 'LOW').length, color: '#6b7280' },
+      ];
 
   return (
     <div className="bg-zinc-900 border border-zinc-800/60 rounded-lg p-4">

@@ -8,13 +8,23 @@ const SEVERITY_CONFIG = {
   LOW:      { dot: 'bg-zinc-500', text: 'text-zinc-400', bg: 'bg-zinc-500/8', border: 'border-zinc-500/20' },
 };
 
-export default function AlertsTable({ alerts, onInvestigate }) {
+export default function AlertsTable({ alerts, onInvestigate, searchQuery = '' }) {
   const [filter, setFilter] = useState('ALL');
   const [sortBy, setSortBy] = useState('risk_score');
 
+  const q = searchQuery.trim().toLowerCase();
   const filtered = alerts
-    .filter(a => filter === 'ALL' || a.risk_category === filter)
-    .sort((a, b) => b[sortBy] - a[sortBy]);
+    .filter(a => {
+      const level = a.risk_category || a.severity || 'LOW';
+      const matchesFilter = filter === 'ALL' || level === filter;
+      const matchesSearch = !q || `${a.year} ${a.make} ${a.model} ${a.component}`.toLowerCase().includes(q);
+      return matchesFilter && matchesSearch;
+    })
+    .sort((a, b) => {
+      const av = a[sortBy] ?? a.spike_ratio ?? 0;
+      const bv = b[sortBy] ?? b.spike_ratio ?? 0;
+      return bv - av;
+    });
 
   const filters = ['ALL', 'CRITICAL', 'HIGH', 'MODERATE'];
 
@@ -61,7 +71,12 @@ export default function AlertsTable({ alerts, onInvestigate }) {
           </thead>
           <tbody className="divide-y divide-zinc-800/30">
             {filtered.map((alert) => {
-              const sev = SEVERITY_CONFIG[alert.risk_category] || SEVERITY_CONFIG.LOW;
+              const level = alert.risk_category || alert.severity || 'LOW';
+              const sev = SEVERITY_CONFIG[level] || SEVERITY_CONFIG.LOW;
+              const hasScore = alert.risk_score !== null && alert.risk_score !== undefined;
+              const pct = hasScore
+                ? Math.round(alert.risk_score * 100)
+                : Math.min(100, Math.round((alert.spike_ratio || 0) * 20));
               return (
                 <tr key={alert.entity_id} className="group hover:bg-zinc-800/20 transition-colors">
                   {/* Vehicle */}
@@ -82,18 +97,18 @@ export default function AlertsTable({ alerts, onInvestigate }) {
                       <div className="w-12 h-1.5 rounded-full bg-zinc-800 overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all ${
-                            alert.risk_score >= 0.8 ? 'bg-red-500' :
-                            alert.risk_score >= 0.6 ? 'bg-amber-500' : 'bg-blue-500'
+                            pct >= 80 ? 'bg-red-500' :
+                            pct >= 60 ? 'bg-amber-500' : 'bg-blue-500'
                           }`}
-                          style={{ width: `${alert.risk_score * 100}%` }}
+                          style={{ width: `${pct}%` }}
                         />
                       </div>
                       <span className="text-[12px] font-medium text-zinc-300 tabular-nums">
-                        {(alert.risk_score * 100).toFixed(0)}
+                        {hasScore ? pct : (alert.spike_ratio != null ? `${alert.spike_ratio.toFixed(1)}x` : '—')}
                       </span>
                       <span className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border ${sev.bg} ${sev.text} ${sev.border}`}>
                         <span className={`w-1.5 h-1.5 rounded-full ${sev.dot}`} />
-                        {alert.risk_category}
+                        {level}
                       </span>
                     </div>
                   </td>

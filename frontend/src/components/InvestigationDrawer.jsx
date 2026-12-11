@@ -4,8 +4,12 @@ import { X, ShieldAlert, AlertTriangle, CheckCircle, ArrowRight, Printer, FileTe
 export default function InvestigationDrawer({ alert, isOpen, onClose, onOpenTimeMachine }) {
   if (!isOpen || !alert) return null;
 
-  const isCritical = alert.risk_category === 'CRITICAL';
-  const isHigh = alert.risk_category === 'HIGH';
+  const level = alert.risk_category || alert.severity || 'LOW';
+  const isCritical = level === 'CRITICAL';
+  const isHigh = level === 'HIGH';
+  const scoreBadge = alert.risk_score !== null && alert.risk_score !== undefined
+    ? `${(alert.risk_score * 100).toFixed(0)}%`
+    : (alert.spike_ratio != null ? `${alert.spike_ratio.toFixed(1)}x spike` : 'rule-based');
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden bg-black/60 backdrop-blur-sm flex justify-end transition-opacity">
@@ -24,7 +28,7 @@ export default function InvestigationDrawer({ alert, isOpen, onClose, onOpenTime
                   ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' 
                   : 'bg-blue-500/10 text-blue-400 border-blue-500/20'
               }`}>
-                {alert.risk_category} RISK ({(alert.risk_score * 100).toFixed(0)}%)
+                {level} RISK ({scoreBadge})
               </span>
               <span className="text-zinc-500 text-xs font-mono">{alert.entity_id}</span>
             </div>

@@ -26,7 +26,7 @@ function MetricCard({ label, value, unit, change, changeLabel, status, icon: Ico
         <span className="text-2xl font-semibold text-zinc-100 tabular-nums">{value}</span>
         {unit && <span className="text-xs text-zinc-500">{unit}</span>}
       </div>
-      {(change !== undefined || changeLabel) && (
+      {change !== undefined && change !== null ? (
         <div className="flex items-center gap-1.5 mt-2">
           <span className={`inline-flex items-center gap-0.5 text-[11px] font-medium px-1.5 py-0.5 rounded ${changeColors[changeDirection]}`}>
             <ChangeIcon className="w-3 h-3" />
@@ -34,52 +34,50 @@ function MetricCard({ label, value, unit, change, changeLabel, status, icon: Ico
           </span>
           {changeLabel && <span className="text-[11px] text-zinc-500">{changeLabel}</span>}
         </div>
-      )}
+      ) : changeLabel ? (
+        <div className="mt-2 text-[11px] text-zinc-500">{changeLabel}</div>
+      ) : null}
     </div>
   );
 }
 
-export default function OverviewKPIs({ alerts }) {
-  const critical = alerts.filter(a => a.risk_category === 'CRITICAL').length;
-  const high = alerts.filter(a => a.risk_category === 'HIGH').length;
-  const avgScore = alerts.length
-    ? (alerts.reduce((s, a) => s + a.risk_score, 0) / alerts.length * 100).toFixed(0)
-    : 0;
+export default function OverviewKPIs({ overview, alerts = [] }) {
+  const groupsMonitored = overview?.groups_monitored ?? alerts.length;
+  const groupsFlagged = overview?.groups_flagged ?? alerts.filter(a => (a.risk_category || a.severity) === 'CRITICAL' || (a.risk_category || a.severity) === 'HIGH').length;
+  const complaintsThisMonth = overview?.complaints_this_month ?? alerts.reduce((s, a) => s + (a.complaint_count || 0), 0);
+  const complaintsChange = overview?.complaints_change_pct;
+  const recallsLast12m = overview?.recalls_last_12m ?? alerts.filter(a => a.official_recall?.recalled).length;
+  const modeLabel = overview?.ranking_source === 'model' ? 'Model mode' : 'Spike baseline';
 
   return (
     <div className="grid grid-cols-4 gap-3">
       <MetricCard
-        label="Critical Alerts"
-        value={critical}
-        status="danger"
-        change={12}
-        changeLabel="vs last month"
-        icon={TrendingUp}
-      />
-      <MetricCard
-        label="High Risk"
-        value={high}
-        status="warning"
-        change={-5}
-        changeLabel="vs last month"
-        icon={TrendingDown}
-      />
-      <MetricCard
-        label="Avg Risk Score"
-        value={avgScore}
-        unit="%"
-        status={avgScore > 70 ? 'danger' : 'warning'}
-        change={8}
-        changeLabel="vs last month"
+        label="Groups Monitored"
+        value={groupsMonitored.toLocaleString()}
+        status="neutral"
+        changeLabel={modeLabel}
         icon={ArrowUpRight}
       />
       <MetricCard
-        label="Avg Lead Time"
-        value="6.5"
-        unit="mo"
+        label="Groups Flagged"
+        value={groupsFlagged.toLocaleString()}
+        status="danger"
+        changeLabel={overview?.as_of_date ? `as of ${overview.as_of_date}` : 'latest'}
+        icon={TrendingUp}
+      />
+      <MetricCard
+        label="Complaints This Month"
+        value={complaintsThisMonth.toLocaleString()}
+        status="warning"
+        change={complaintsChange != null ? Math.round(complaintsChange) : undefined}
+        changeLabel="vs last month"
+        icon={complaintsChange > 0 ? TrendingUp : complaintsChange < 0 ? TrendingDown : Minus}
+      />
+      <MetricCard
+        label="Recalls (Last 12m)"
+        value={recallsLast12m.toLocaleString()}
         status="success"
-        change={0}
-        changeLabel="stable"
+        changeLabel="NHTSA confirmed"
         icon={Minus}
       />
     </div>

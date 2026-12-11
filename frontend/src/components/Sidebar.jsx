@@ -1,13 +1,14 @@
 import React from 'react';
 import {
-  AlertTriangle, BarChart3, Clock, Search, Bell, ChevronDown
+  AlertTriangle, BarChart3, Clock, Award
 } from 'lucide-react';
 
-export default function Sidebar({ activeView, setActiveView }) {
+export default function Sidebar({ activeView, setActiveView, alertsCount = 0 }) {
   const navItems = [
     { id: 'overview', label: 'Overview', icon: BarChart3 },
     { id: 'alerts', label: 'Active Alerts', icon: AlertTriangle },
     { id: 'timemachine', label: 'Time Machine', icon: Clock },
+    { id: 'models', label: 'Model Results', icon: Award },
   ];
 
   return (
@@ -44,9 +45,9 @@ export default function Sidebar({ activeView, setActiveView }) {
             >
               <Icon className="w-4 h-4 shrink-0" />
               {label}
-              {id === 'alerts' && (
+              {id === 'alerts' && alertsCount > 0 && (
                 <span className="ml-auto text-[10px] bg-red-500/15 text-red-400 px-1.5 py-0.5 rounded font-semibold">
-                  4
+                  {alertsCount}
                 </span>
               )}
             </button>
