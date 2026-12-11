@@ -159,7 +159,7 @@ export default function ModelResultsView({ results, loading, error, onRetry }) {
                     itemStyle={{ color: '#fafafa' }}
                     formatter={(value, _name, item) => [value.toFixed(3), item.payload.isMock ? 'PR-AUC (mock)' : 'PR-AUC']}
                   />
-                  <Bar dataKey="pr_auc" radius={[3, 3, 0, 0]} maxBarSize={56}>
+                  <Bar dataKey="pr_auc" radius={[3, 3, 0, 0]} maxBarSize={56} isAnimationActive={false}>
                     {chartData.map((d) => (
                       <Cell key={d.model} fill={d.isMock ? '#c026d3' : '#3b82f6'} fillOpacity={0.85} />
                     ))}
