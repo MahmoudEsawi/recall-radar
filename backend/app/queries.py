@@ -178,8 +178,9 @@ def _alert_select(
     return stmt
 
 
-def sample_complaints(db: Session, as_of: AsOf, entity_fks: Sequence[int]) -> Dict[int, dict]:
-    """Up to SAMPLE_SIZE complaints per entity (severe first, then newest) plus counts over the whole sample."""
+def sample_complaints(db: Session, as_of: AsOf, entity_fks: Sequence[int], texts: bool = True) -> Dict[int, dict]:
+    """Up to SAMPLE_SIZE complaints per entity (severe first, then newest) plus counts over the whole sample.
+    With texts=False only the counts are read."""
     if not entity_fks:
         return {}
     crash_fire = or_(Complaint.crash.is_(True), Complaint.fire.is_(True))
@@ -187,7 +188,7 @@ def sample_complaints(db: Session, as_of: AsOf, entity_fks: Sequence[int]) -> Di
     by_entity = {"partition_by": Complaint.entity_fk}
     ranked = complaints_upto(
         select(
-            Complaint.entity_fk, Complaint.cdescr,
+            Complaint.entity_fk, (Complaint.cdescr if texts else null()).label("cdescr"),
             func.row_number().over(
                 order_by=(case((or_(crash_fire, injury), 1), else_=0).desc(),
                           Complaint.complaint_date.desc(), Complaint.cmplid.desc()),
@@ -200,7 +201,7 @@ def sample_complaints(db: Session, as_of: AsOf, entity_fks: Sequence[int]) -> Di
         as_of,
     ).subquery("ranked")
     rows = db.execute(
-        select(ranked).where(ranked.c.rn <= SAMPLE_SIZE).order_by(ranked.c.entity_fk, ranked.c.rn)
+        select(ranked).where(ranked.c.rn <= (SAMPLE_SIZE if texts else 1)).order_by(ranked.c.entity_fk, ranked.c.rn)
     ).all()
     samples: Dict[int, dict] = {}
     for row in rows:
@@ -266,11 +267,11 @@ def _rule_based_factors(row, sample: Optional[dict]) -> List[dict]:
     return sorted(factors, key=lambda f: _IMPACT_ORDER[f["impact"]])
 
 
-def _build_alerts(db: Session, as_of: AsOf, source: str, stmt: Select) -> List[dict]:
+def _build_alerts(db: Session, as_of: AsOf, source: str, stmt: Select, texts: bool = True) -> List[dict]:
     """Shared row builder: main query, then one batched query each for samples and recalls."""
     rows = db.execute(stmt).all()
     fks = [row.fk for row in rows]
-    samples = sample_complaints(db, as_of, fks)
+    samples = sample_complaints(db, as_of, fks, texts=texts)
     recalls = known_recall(db, as_of, fks)
 
     alerts = []
@@ -314,10 +315,11 @@ def latest_alerts(
     db: Session, as_of: AsOf, *, make: Optional[str] = None, category: Optional[str] = None,
     severity: Optional[str] = None, limit: int = 50,
 ) -> List[dict]:
-    """Alerts as of a month. In model mode, entities without a scored prediction are left out."""
+    """Alerts as of a month. In model mode, entities without a scored prediction are left out.
+    sample_complaints is always empty here; the vehicle endpoint returns the texts."""
     source = ranking_source(db, as_of)
     stmt = _alert_select(as_of, source, make=make, category=category, severity=severity, limit=limit)
-    return _build_alerts(db, as_of, source, stmt)
+    return _build_alerts(db, as_of, source, stmt, texts=False)
 
 
 def _entity_by_slug(db: Session, entity_id: str) -> Optional[Entity]:

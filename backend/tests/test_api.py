@@ -132,7 +132,11 @@ def test_alerts_spike_ranking(client, data):
     assert first["severity"] == "HIGH" and first["severity_source"] == "rule-based"
     assert first["spike_ratio"] == 4.0 and first["complaint_count"] == 7
     assert first["as_of_date"] == "2019-04" and first["is_mock"] is False
-    assert first["sample_complaints"] == ["crash", "newest", "april"]
+    assert first["sample_complaints"] == []
+    detail = client.get("/api/vehicles/a_spike_big?as_of=2019-04").json()
+    assert detail["sample_complaints"] == ["crash", "newest", "april"]
+    # Rule-based factors still use the sample counts without the texts.
+    assert first["top_risk_factors"] == detail["top_risk_factors"]
 
 
 @pytest.mark.parametrize("severity, expected", [
@@ -370,7 +374,9 @@ def test_mock_seed_view(client, db):
     assert [a["entity_id"] for a in alerts] == [a["entity_id"] for a in expected]
     for got, want in zip(alerts, expected):
         for field in ("risk_score", "risk_category", "as_of_date", "complaint_count", "lead_time_months",
-                      "top_risk_factors", "sample_complaints", "official_recall"):
+                      "top_risk_factors", "official_recall"):
             assert got[field] == want[field], (got["entity_id"], field)
-        assert got["is_mock"] is True
+        assert got["is_mock"] is True and got["sample_complaints"] == []
+        detail = client.get(f"/api/vehicles/{got['entity_id']}").json()
+        assert detail["sample_complaints"] == want["sample_complaints"], got["entity_id"]
     assert client.get("/api/overview").json()["is_mock"] is True

@@ -53,7 +53,7 @@ Every alert carries `ranking_source` (`model` or `spike_baseline`) and `is_mock`
 
 - `as_of_date` on an alert is the month of the prediction used (model mode) or the requested month (spike mode).
 - `complaint_count`: complaints in `monthly_features` up to `as_of`. `spike_ratio`: the group's value in the `as_of` month.
-- `sample_complaints`: up to 3 complaint texts dated on or before the end of `as_of`, crash/fire/injury/death first, then newest.
+- `sample_complaints`: up to 3 complaint texts dated on or before the end of `as_of`, crash/fire/injury/death first, then newest. Only `/api/vehicles/{entity_id}` returns them; `/api/alerts` returns an empty list to keep the payload small.
 - `official_recall`: the latest recall with `recall_date` on or before the end of `as_of`, else null.
 - `lead_time_months`: months from the prediction month to that recall, when the prediction said `predicted_recall_12m` and the recall came later. Null otherwise.
 - `top_risk_factors`: from the prediction when present. Otherwise rule-based from the month's spike ratio vs expected, Poisson p-value, 12-month relative slope, and crash/fire and injury counts in the sampled complaints. Each name ends in `(rule-based)`, and counts state they come from the sample (e.g. `3 of 20 sampled complaints report a crash or fire`).
