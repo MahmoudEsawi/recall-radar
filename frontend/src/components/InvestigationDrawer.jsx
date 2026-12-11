@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, CheckCircle, ArrowRight, Printer, FileText, Wrench, RefreshCw, AlertCircle } from 'lucide-react';
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip,
@@ -56,7 +56,28 @@ function Stat({ label, value, hint }) {
   );
 }
 
-const SpikeDot = ({ cx, cy, payload }) => (
+// NHTSA complaint texts run up to ~2,000 characters; long ones are clamped until expanded.
+const EXCERPT_CLAMP_CHARS = 400;
+
+function Excerpt({ text }) {
+  const [expanded, setExpanded] = useState(false);
+  const long = text.length > EXCERPT_CLAMP_CHARS;
+  return (
+    <blockquote className="p-3 rounded-lg bg-zinc-900/40 border border-zinc-800/50 text-xs text-zinc-300 leading-relaxed">
+      <div className={long && !expanded ? 'line-clamp-5 print:line-clamp-none' : ''}>{text}</div>
+      {long && (
+        <button
+          onClick={() => setExpanded((e) => !e)}
+          className="mt-1.5 text-[11px] font-medium text-blue-300 hover:text-blue-200 print:hidden"
+        >
+          {expanded ? 'Show less' : 'Show full complaint'}
+        </button>
+      )}
+    </blockquote>
+  );
+}
+
+const SpikeDot =({ cx, cy, payload }) => (
   payload?.spike_flag === 1
     ? <circle cx={cx} cy={cy} r={4} fill="#ef4444" stroke="#09090b" strokeWidth={1.5} />
     : null
@@ -213,9 +234,7 @@ export default function InvestigationDrawer({ entityId, asOf, isOpen, onClose, o
                 {v.sample_complaints?.length ? (
                   <div className="space-y-2.5">
                     {v.sample_complaints.slice(0, 3).map((text, idx) => (
-                      <blockquote key={idx} className="p-3 rounded-lg bg-zinc-900/40 border border-zinc-800/50 text-xs text-zinc-300 leading-relaxed">
-                        {text}
-                      </blockquote>
+                      <Excerpt key={`${entityId}-${idx}`} text={text} />
                     ))}
                   </div>
                 ) : <Empty>No complaint excerpts available up to {month}.</Empty>}
