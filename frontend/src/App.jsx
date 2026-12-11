@@ -49,7 +49,6 @@ export default function App() {
   const [severity, setSeverity] = useState('');
   const [make, setMake] = useState('');
   const [limit, setLimit] = useState(PAGE_SIZE);
-  const [makeOptions, setMakeOptions] = useState([]);
 
   const ready = Boolean(asOf) || (overview.data && !overview.data.as_of_date);
   const alertsRes = useApi(
@@ -59,12 +58,8 @@ export default function App() {
   );
   const alerts = alertsRes.data || [];
 
-  // Make options come from the unfiltered list so the dropdown doesn't shrink once a make is picked.
-  useEffect(() => {
-    if (alertsRes.data && !make && !severity) {
-      setMakeOptions([...new Set(alertsRes.data.map((a) => a.make))].sort());
-    }
-  }, [alertsRes.data, make, severity]);
+  // Every make with data in the selected month, from the overview, not just the loaded rows.
+  const makeOptions = overview.data?.makes || [];
 
   const changeAsOf = (value) => { setAsOf(value); setLimit(PAGE_SIZE); };
   const changeSeverity = (value) => { setSeverity(value); setLimit(PAGE_SIZE); };

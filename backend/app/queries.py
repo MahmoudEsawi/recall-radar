@@ -9,7 +9,7 @@ from datetime import date
 from typing import Dict, List, Optional, Sequence, Union
 
 from sqlalchemy import Select, and_, case, false, func, literal, null, or_, select
-from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.dialects.postgresql import aggregate_order_by, distinct_on
 from sqlalchemy.orm import Session
 
 from app.db.models import Complaint, Entity, ModelResult, MonthlyFeature, Prediction, Recall
@@ -356,7 +356,8 @@ def empty_overview() -> dict:
     return {"as_of_date": None, "ranking_source": None, "groups_monitored": 0, "groups_flagged": 0,
             "complaints_this_month": 0, "complaints_last_month": 0, "complaints_change_pct": None,
             "recalls_last_12m": 0, "earliest_available_month": None, "latest_available_month": None,
-            "severity_counts": dict.fromkeys(SEVERITIES, 0), "severity_source": None, "is_mock": False}
+            "severity_counts": dict.fromkeys(SEVERITIES, 0), "severity_source": None, "makes": [],
+            "is_mock": False}
 
 
 def _severity_counts(as_of: AsOf, source: str):
@@ -371,6 +372,18 @@ def _severity_counts(as_of: AsOf, source: str):
         grouped = select(severity.label("severity"), func.count().label("n")).select_from(cur)
     grouped = grouped.where(severity.is_not(None)).group_by(severity).subquery()
     return select(func.json_object_agg(grouped.c.severity, grouped.c.n)).scalar_subquery()
+
+
+def _makes(as_of: AsOf):
+    """Scalar subquery: JSON list of {make, groups} for groups with data in the as_of month, sorted by make."""
+    cur = _month_features(as_of)
+    grouped = (
+        select(Entity.make.label("make"), func.count().label("groups"))
+        .select_from(cur).join(Entity, Entity.id == cur.c.entity_fk)
+        .group_by(Entity.make).subquery()
+    )
+    item = func.json_build_object("make", grouped.c.make, "groups", grouped.c.groups)
+    return select(func.json_agg(aggregate_order_by(item, grouped.c.make))).scalar_subquery()
 
 
 def overview_kpis(db: Session, as_of: AsOf) -> dict:
@@ -398,6 +411,7 @@ def overview_kpis(db: Session, as_of: AsOf) -> dict:
         select(func.min(MonthlyFeature.month)).scalar_subquery().label("earliest"),
         select(func.max(MonthlyFeature.month)).scalar_subquery().label("latest"),
         _severity_counts(as_of, source).label("severity_counts"),
+        _makes(as_of).label("makes"),
         select(Entity.id).where(Entity.source == "mock").exists().label("is_mock"),
     )).one()
 
@@ -412,6 +426,7 @@ def overview_kpis(db: Session, as_of: AsOf) -> dict:
         "latest_available_month": row.latest.strftime("%Y-%m") if row.latest else None,
         "severity_counts": {sev: int((row.severity_counts or {}).get(sev, 0)) for sev in SEVERITIES},
         "severity_source": "model" if source == RANKING_MODEL else "rule-based",
+        "makes": row.makes or [],
         "is_mock": bool(row.is_mock),
     }
 

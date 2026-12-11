@@ -56,6 +56,11 @@ class TimeMachineData(BaseModel):
     top_risk_factors: List[RiskFactor]
 
 
+class MakeCount(BaseModel):
+    make: str
+    groups: int
+
+
 class Overview(BaseModel):
     as_of_date: Optional[str] = None
     ranking_source: Optional[str] = None
@@ -69,6 +74,7 @@ class Overview(BaseModel):
     latest_available_month: Optional[str] = None
     severity_counts: Dict[str, int] = {}  # CRITICAL, HIGH, MODERATE, LOW
     severity_source: Optional[str] = None  # model or rule-based
+    makes: List[MakeCount] = []
     is_mock: bool = False
 
 

@@ -227,8 +227,22 @@ def test_overview_spike_mode(client, data):
         "complaints_change_pct": 150.0, "recalls_last_12m": 1, "earliest_available_month": "2019-03",
         "latest_available_month": "2019-05",
         "severity_counts": {"CRITICAL": 0, "HIGH": 2, "MODERATE": 1, "LOW": 2},
-        "severity_source": "rule-based", "is_mock": False,
+        "severity_source": "rule-based", "makes": [{"make": "FORD", "groups": 3}, {"make": "HONDA", "groups": 2}],
+        "is_mock": False,
     }
+
+
+def test_overview_makes_follow_as_of_month(client, data, db):
+    with db.begin() as conn:
+        fk = conn.scalar(insert(Entity).returning(Entity.id), {
+            "entity_id": "kia_only_may", "make": "KIA", "model": "SOUL", "model_year": 2016,
+            "system": "SUSPENSION", "source": "nhtsa"})
+        conn.execute(insert(MonthlyFeature), [_feature(fk, MAY, 3)])
+    april = client.get("/api/overview?as_of=2019-04").json()["makes"]
+    may = client.get("/api/overview?as_of=2019-05").json()["makes"]
+    assert [m["make"] for m in april] == ["FORD", "HONDA"]
+    assert may == [{"make": "FORD", "groups": 3}, {"make": "HONDA", "groups": 2}, {"make": "KIA", "groups": 1}]
+    assert client.get("/api/overview?as_of=2018-01").json()["makes"] == []
 
 
 def test_overview_model_mode(client, data):
@@ -331,6 +345,8 @@ def test_statement_counts(client, data, db):
                 assert client.get(path).status_code == 200
             assert len(statements) == expected, (path, extra, statements)
     assert len(client.get("/api/alerts?as_of=2019-04").json()) == 20
+    # makes comes from the same overview statement, whatever the number of groups
+    assert sum(m["groups"] for m in client.get("/api/overview?as_of=2019-04").json()["makes"]) == 20
 
 
 def test_mock_seed_view(client, db):

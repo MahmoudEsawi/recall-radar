@@ -122,7 +122,12 @@ export default function AlertsTable({
     { value: '', label: 'All' },
     ...SEVERITIES.filter((s) => modelMode || s !== 'CRITICAL').map((s) => ({ value: s, label: titleCase(s) })),
   ];
-  const makeSelect = [{ value: '', label: 'All makes' }, ...makeOptions.map((m) => ({ value: m, label: m }))];
+  // A make picked in another month stays selectable when it has no groups in this one.
+  const makes = make && !makeOptions.some((m) => m.make === make) ? [...makeOptions, { make, groups: 0 }] : makeOptions;
+  const makeSelect = [
+    { value: '', label: 'All makes' },
+    ...makes.map((m) => ({ value: m.make, label: `${m.make} (${m.groups})` })),
+  ];
   const canLoadMore = !error && alerts.length >= limit && limit < MAX_LIMIT;
 
   return (
