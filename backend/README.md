@@ -45,7 +45,7 @@ Every alert carries `ranking_source` (`model` or `spike_baseline`) and `is_mock`
 | Mode | `severity` value | `severity_source` |
 | :--- | :--- | :--- |
 | model | the prediction's `risk_category` | `model` |
-| spike_baseline | `CRITICAL` or `HIGH`: `spike_flag = 1` (returned as `HIGH`)<br>`MODERATE`: `spike_ratio >= 1.5` without a flag<br>`LOW`: everything else | `rule-based` |
+| spike_baseline | `CRITICAL` or `HIGH`: `spike_flag = 1` (returned as `HIGH`)<br>`MODERATE`: `spike_ratio >= 1.5` and at least 5 complaints that month (the spike flag's minimum), without a flag<br>`LOW`: everything else | `rule-based` |
 
 `category` filters on the model's `risk_category` only, as before, so it returns nothing in spike mode.
 

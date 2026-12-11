@@ -147,6 +147,20 @@ def test_severity_spike_mapping(client, data, severity, expected):
     assert {row["severity_source"] for row in response.json()} == {"rule-based"}
 
 
+def test_moderate_needs_minimum_complaints(client, data, db):
+    """A high ratio on fewer than 5 complaints is LOW, in alerts, the filter and severity_counts alike."""
+    with db.begin() as conn:
+        fk = _add_entity(conn, "f_ratio_few", 1)
+        conn.execute(insert(MonthlyFeature), [_feature(fk, APR, 4, 0, 6.0)])
+    alerts = {a["entity_id"]: a for a in client.get("/api/alerts?as_of=2019-04").json()}
+    assert alerts["f_ratio_few"]["severity"] == "LOW"
+    assert alerts["c_moderate"]["severity"] == "MODERATE"  # exactly 5 complaints
+    assert _ids(client.get("/api/alerts?as_of=2019-04&severity=MODERATE")) == ["c_moderate"]
+    assert "f_ratio_few" in _ids(client.get("/api/alerts?as_of=2019-04&severity=LOW"))
+    counts = client.get("/api/overview?as_of=2019-04").json()["severity_counts"]
+    assert counts == {"CRITICAL": 0, "HIGH": 2, "MODERATE": 1, "LOW": 3}
+
+
 def test_severity_invalid(client, data):
     assert client.get("/api/alerts?severity=URGENT").status_code == 422
 

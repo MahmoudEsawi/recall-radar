@@ -72,6 +72,7 @@ RANKING_MODEL = "model"
 RANKING_SPIKE = "spike_baseline"
 SEVERITIES = ("CRITICAL", "HIGH", "MODERATE", "LOW")
 SPIKE_MODERATE_RATIO = 1.5
+SPIKE_MIN_COMPLAINTS = 5  # same minimum the time-series spike flag uses
 SAMPLE_SIZE = 3
 
 
@@ -107,11 +108,13 @@ def _month_features(as_of: AsOf):
 
 
 def _rule_severity(cur):
-    """Rule-based severity from spike data. CRITICAL and HIGH both mean spike_flag = 1."""
+    """Rule-based severity from spike data, used by alerts, the severity filter and severity_counts.
+    CRITICAL and HIGH both mean spike_flag = 1."""
     return case(
         (cur.c.entity_fk.is_(None), null()),
         (cur.c.spike_flag == 1, literal("HIGH")),
-        (cur.c.spike_ratio >= SPIKE_MODERATE_RATIO, literal("MODERATE")),
+        (and_(cur.c.spike_ratio >= SPIKE_MODERATE_RATIO, cur.c.complaints >= SPIKE_MIN_COMPLAINTS),
+         literal("MODERATE")),
         else_=literal("LOW"),
     )
 
