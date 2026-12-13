@@ -8,6 +8,22 @@ KEYS = ["MAKETXT", "MODELTXT", "MODEL_YEAR", "SYSTEM"]
 MISSING = ["", "NAN", "NONE", "NULL", "UNKNOWN"]
 MIN_YEAR = 1950
 MAX_YEAR = pd.Timestamp.today().year + 2
+SYSTEM_MAP = {  # NHTSA uses old and new names for the same system
+    "ENGINE AND ENGINE COOLING": "ENGINE",
+    "FUEL SYSTEM, GASOLINE": "FUEL/PROPULSION SYSTEM",
+    "FUEL SYSTEM, DIESEL": "FUEL/PROPULSION SYSTEM",
+    "FUEL SYSTEM, OTHER": "FUEL/PROPULSION SYSTEM",
+    "HYBRID PROPULSION SYSTEM": "FUEL/PROPULSION SYSTEM",
+    "VISIBILITY": "VISIBILITY/WIPER",
+}
+
+
+def unify_system(s):
+    s = s.replace(SYSTEM_MAP)
+    s = s.mask(s.str.startswith("SERVICE BRAKES"), "SERVICE BRAKES")
+    s = s.mask(s.str.startswith("FUEL SYSTEM"), "FUEL/PROPULSION SYSTEM")
+    return s
+
 
 pd.set_option("display.max_columns", None)
 pd.set_option("display.width", 250)
@@ -43,7 +59,7 @@ print("Counting from", START, "to", end_month.date(), "(current month skipped: i
 
 for col in ["MAKETXT", "MODELTXT", "COMPDESC"]:
     df[col] = df[col].fillna("").str.strip().str.upper()
-df["SYSTEM"] = df["COMPDESC"].str.split(":").str[0].str.strip()
+df["SYSTEM"] = unify_system(df["COMPDESC"].str.split(":").str[0].str.strip())
 
 year_text = df["YEARTXT"].fillna("").str.strip()
 df["MODEL_YEAR"] = pd.to_numeric(year_text.where(year_text.str.fullmatch(r"\d{4}")), errors="coerce")
