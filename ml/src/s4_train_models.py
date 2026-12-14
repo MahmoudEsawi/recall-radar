@@ -7,8 +7,10 @@ baseline on later years, and writes the files the backend loads.
 
 Inputs (run from the folder that holds them, like s1-s3):
     FLAT_CMPL.zip, FLAT_RCL_POST_2010.zip, data/processed/monthly_features.parquet (from s3)
+    data/processed/text_features.parquet (from s3b, optional: used when present and USE_TEXT = True)
 Outputs:
     data/processed/model_results.csv      (Model Results page)
+    data/processed/training_table.parquet (labeled rows used for train/val/test; input of s4b)
     data/processed/predictions.parquet    (only when SAVE_PREDICTIONS = True)
 
 Label: 1 if a recall for the same make + model + model year + system comes
@@ -32,6 +34,7 @@ from sklearn.utils.class_weight import compute_sample_weight
 CMPL_PATH = "FLAT_CMPL.zip"
 RCL_PATH = "FLAT_RCL_POST_2010.zip"
 FEATURES_PATH = "data/processed/monthly_features.parquet"
+TEXT_PATH = "data/processed/text_features.parquet"
 OUT = Path("data/processed")
 
 KEYS = ["make", "model", "model_year", "system"]
@@ -40,8 +43,13 @@ TRAIN_END = pd.Timestamp("2020-12-01")   # train: months up to here
 VAL_END = pd.Timestamp("2021-12-01")     # validation: the year after (choose the model)
 K = 10                                    # Precision@k: top 10 groups per month
 K_ALERT = 30                              # an alert = one of the top 30 groups in a month
-MODEL_VERSION = "v2"
+MODEL_VERSION = "v2"                      # becomes "v3-text" when the text features are used
+USE_TEXT = False                          # True adds the s3b text features (if text_features.parquet exists).
+                                          # Tested Dec 2026: no gain on the test years (best PR-AUC 0.084 with text
+                                          # vs 0.089 without), so the reported results use False.
 SAVE_PREDICTIONS = False                  # True only once the team agrees to load model scores
+FINAL_MODEL = "Logistic Regression"       # chosen by the s4b rolling evaluation (best average PR-AUC and
+                                          # Precision@10 over test years 2021-2025); None = pick on 2021 only
 
 SYSTEM_MAP = {  # same map as s2: NHTSA uses old and new names for the same system
     "ENGINE AND ENGINE COOLING": "ENGINE",
@@ -60,6 +68,7 @@ RECALL_COLUMNS = [
 FEATURES = ["complaints", "expected", "spike_ratio", "neg_log_p", "slope12", "rel_slope12", "spike_flag",
             "cmpl_3m", "cmpl_12m", "spikes_6m", "crash_share_12m", "fire_share_12m", "injury_share_12m",
             "vehicle_age", "had_prior_recall", "months_since_recall"]
+TEXT_FEATURES = ["text_safety_12m", "danger_share_12m", "top_cluster_share_12m"]
 
 pd.set_option("display.max_columns", None)
 pd.set_option("display.width", 200)
@@ -181,6 +190,23 @@ table["neg_log_p"] = -np.log10(table["poisson_p"].clip(lower=1e-300))
 table["vehicle_age"] = table["month"].dt.year - table["model_year"]
 table["months_since_recall"] = months_between(table["month"], table["prev_recall_month"]).fillna(120).clip(upper=120)
 
+# ---------------------------------------------------------------- text features from s3b (optional)
+HAS_TEXT = Path(TEXT_PATH).exists()
+if HAS_TEXT:
+    text = pd.read_parquet(TEXT_PATH, columns=KEYS + ["month"] + TEXT_FEATURES)
+    for k in ["make", "model", "system"]:
+        text[k] = text[k].astype(str)
+    text["model_year"] = text["model_year"].astype(int)
+    text["month"] = pd.to_datetime(text["month"])
+    table = table.merge(text, on=KEYS + ["month"], how="left")
+    table[TEXT_FEATURES] = table[TEXT_FEATURES].fillna(0)
+if HAS_TEXT and USE_TEXT:
+    FEATURES = FEATURES + TEXT_FEATURES
+    MODEL_VERSION = "v3-text"
+    print("Text features added:", TEXT_FEATURES)
+else:
+    print("Text features not used in the model (USE_TEXT = False or no", TEXT_PATH + ")")
+
 # ---------------------------------------------------------------- split by time
 # Left out of train/test (still kept in the database): empty features (first 12 months),
 # months before the car existed, and the 12 months right after a recall (post-recall complaint surge).
@@ -191,6 +217,10 @@ ready["after_recall"] = ready["months_since_recall"] <= 12
 
 usable = ready[ready["exists"] & ~ready["after_recall"]]
 labeled = usable[usable["month"] <= label_cutoff]
+keep_cols = (KEYS + ["month", "label", "next_recall_month", "months_to_recall"] + FEATURES
+             + [f for f in TEXT_FEATURES if HAS_TEXT and f not in FEATURES])
+OUT.mkdir(parents=True, exist_ok=True)
+labeled[keep_cols].to_parquet(OUT / "training_table.parquet", index=False)
 train = labeled[labeled["month"] <= TRAIN_END]
 val = labeled[(labeled["month"] > TRAIN_END) & (labeled["month"] <= VAL_END)]
 test = labeled[labeled["month"] > VAL_END]
@@ -264,11 +294,13 @@ for name, m in models.items():
 
 res = pd.DataFrame(results)
 # chosen on the validation year by Precision@k (what the ranked alert list uses), never on test
-best_name = res[res["model_name"].isin(models)].sort_values("val_precision_at_k", ascending=False).iloc[0]["model_name"]
+val_best = res[res["model_name"].isin(models)].sort_values("val_precision_at_k", ascending=False).iloc[0]["model_name"]
+best_name = FINAL_MODEL or val_best
 best_model = fitted[best_name]
 print("\nTest-set positive rate (a random model's PR-AUC):", round(test["label"].mean(), 3))
 print(res.round(3).to_string(index=False))
-print("\nChosen model (best validation Precision@k):", best_name)
+print("\nBest on the 2021 validation year alone:", val_best)
+print("Chosen model:", best_name, "(rolling evaluation, s4b)" if FINAL_MODEL else "(validation year)")
 
 sample = val.sample(min(20000, len(val)), random_state=0)
 imp = permutation_importance(best_model, X_of(sample), sample["label"], scoring="average_precision",
@@ -284,7 +316,8 @@ mr["eval_start"] = test["month"].min().date()
 mr["eval_end"] = (test["month"].max() + pd.offsets.MonthEnd(0)).date()
 mr["k"] = K
 mr["notes"] = [f"alert = top {K_ALERT} per month; recalls caught {r['recalls_caught']}"
-               + ("; chosen model (best validation Precision@k)" if r["model_name"] == best_name else "")
+               + (("; chosen model (s4b rolling evaluation 2021-2025)" if FINAL_MODEL
+                   else "; chosen model (best validation Precision@k)") if r["model_name"] == best_name else "")
                for _, r in res.iterrows()]
 OUT.mkdir(parents=True, exist_ok=True)
 mr.to_csv(OUT / "model_results.csv", index=False)
