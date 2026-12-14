@@ -3,7 +3,7 @@
 ## Delivered files
 
 - `data/processed/backend_handoff/predictions.parquet`: 566,672 group-month predictions.
-- `data/processed/backend_handoff/model_results.csv`: evaluation results for three models.
+- `data/processed/backend_handoff/model_results.csv`: evaluation results for three classifiers plus a complaint-count baseline.
 - `ml/artifacts/backend_handoff/model.joblib`: selected calibrated Logistic Regression.
 - `ml/artifacts/runtime_versions.json`: exact runtime versions used for saved models.
 
@@ -62,6 +62,7 @@ was not used to pick a new family. Thresholds maximize validation F0.5.
 | Logistic Regression | 15.82% | 16.91% | 6.12% | 33.24 |
 | Random Forest | 11.71% | 12.10% | 5.14% | 41.24 |
 | Gradient Boosting | 10.82% | 11.58% | 3.14% | 26.50 |
+| Complaint count baseline | 13.18% | 5.15% | 39.26% | 798.65 |
 
 PR-AUC in this delivery uses trapezoidal area under the precision-recall curve;
 average precision is a different calculation and should not be compared as if identical.
@@ -70,9 +71,32 @@ group-months averaged over calendar months. Lead time counts the earliest qualif
 true alert per group/next-recall-date event. LR median lead is 8.57 months among
 detected events only; it does not describe all recalls.
 
+## Complaint-count baseline
+
+`Complaint_Count_Baseline` uses only the number of complaints in the observation
+month. It is evaluated on the same eligible vehicle-group months, January
+2023-October 2025, as all classifiers. Precision@50 uses the same monthly averaging
+and deterministic make/model/model_year/system tie breaking. Tied counts at the
+top-50 boundary are resolved by those keys.
+
+The raw-count alert cutoff is >= 2 complaints,
+selected on 2021 validation using the same F0.5 objective as the classifiers.
+The internal count/(1+count) transform preserves ordering and is not a calibrated
+recall probability. It is used only for evaluation, never as an exported risk_score.
+The baseline is a comparator and does not replace the selected Logistic Regression.
+
+The baseline and LR have different validation-selected cutoffs and alert workloads;
+compare Precision@50 at the common 50-case budget. Threshold-based false-alert counts
+describe each policy's own workload. These reused test results are exploratory.
+
+For team agreement: use predicted_recall_12m for binary alerts and sort by risk_score.
+A separate top-50 investigation queue can always show ranked cases. Top-50 membership
+alone does not mean the threshold was crossed. Keep the calibrated scores and fixed
+category values; changing dashboard behavior belongs to the integration team.
+
 ## Verification and limitations
 
-The retained local test suite passes 26 ML tests. Tests are not included in this
+The retained local test suite passes 28 ML tests. Tests are not included in this
 minimal ten-file delivery. Both final files passed actual backend preparation
 functions with zero rejected rows. All three models' exported metrics were
 independently reproduced on all test rows, and 1,000 selected-model exported scores
@@ -108,4 +132,4 @@ Dashboard behavior and application speed remain unverified.
 ## Output checksums (SHA-256)
 
 - `predictions.parquet`: `5cef5ada762c3c6dcdee909536fba105a2bb5f66d8aad2b015824aceb6f6075b`
-- `model_results.csv`: `f9220e4ee99013508a5b254e295bdca9f2717bda3502dc781b0d6136af57664c`
+- `model_results.csv`: `647efb4ed9afa873e1d97859614cdae2e8976b2f98a08725fae766f8f0a10193`

@@ -20,11 +20,45 @@ from threadpoolctl import threadpool_limits
 
 from build_training_dataset import ROOT, KEYS
 from run_model_pipeline import inputs, choose_threshold
-from handoff_contract import PREDICTION_COLUMNS, RESULT_COLUMNS, categories, timeline, contract_metrics
+from handoff_contract import (PREDICTION_COLUMNS, RESULT_COLUMNS, categories, timeline,
+                              contract_metrics, complaint_count_scores)
 
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def complaint_count_result(validation, test, dataset_hash, k=50):
+    """Evaluate current-month complaint counts on the same purged holdouts.
+
+    F0.5 chooses a count cutoff on validation only. Counts are transformed
+    monotonically for metric reuse; they are not calibrated probabilities.
+    The selected trained model and prediction export are not changed.
+    """
+    if validation.empty or test.empty or validation.horizon_end.max() >= test.month.min():
+        raise ValueError("Baseline validation labels must mature before test starts")
+    valid_scores = complaint_count_scores(validation.complaints)
+    test_scores = complaint_count_scores(test.complaints)
+    threshold = choose_threshold(validation.recall_next_12m, valid_scores)
+    count_threshold = int(validation.loc[valid_scores >= threshold, "complaints"].min())
+    measures = contract_metrics(test, test_scores, threshold, k=k)
+    row = {"model_name": "Complaint_Count_Baseline",
+           "model_version": f"count_monthly_v1_{dataset_hash[:8]}",
+           "eval_start": str(test.month.min().date()),
+           "eval_end": str(test.as_of_date.max().date()), **measures}
+    flagged = test_scores >= threshold
+    detail = {"feature": "complaints in the observation month",
+              "score_transform": "count/(1+count); ranking score, not a probability",
+              "threshold_selection": "2021 validation F0.5; test outcomes never used",
+              "minimum_complaints_for_alert": count_threshold,
+              "normalized_threshold": threshold,
+              "model_version": row["model_version"],
+              "test_metrics": measures,
+              "test_alert_precision": float(precision_score(test.recall_next_12m, flagged, zero_division=0)),
+              "test_alert_recall": float(recall_score(test.recall_next_12m, flagged, zero_division=0)),
+              "tie_break": "make, model, model_year, system ascending within month",
+              "selected_for_predictions": False}
+    return row, detail
 
 
 def main():
@@ -94,6 +128,8 @@ def main():
         models[name] = model
         joblib.dump(model, metadata / f"{name}.joblib")
         print(f"{name}: calibration accepted={accepted}; threshold={threshold:.6f}; {json.dumps(checks)}", flush=True)
+    count_row, count_baseline = complaint_count_result(validation, test, source["dataset_sha256"])
+    results.append(count_row)
     results = pd.DataFrame(results)[RESULT_COLUMNS]
     assert not results.model_name.duplicated().any()
     results.to_csv(out / "model_results.csv", index=False)
@@ -133,6 +169,7 @@ def main():
               "prediction_columns": PREDICTION_COLUMNS, "result_columns": RESULT_COLUMNS,
               "optional_top_risk_factors": "omitted; backend supports absent column",
               "periods": periods, "model_details": model_details,
+              "complaint_count_baseline": count_baseline,
               "category_boundaries": {"CRITICAL": .8, "HIGH": .6, "MODERATE": .4},
               "category_counts": {str(k): int(v) for k, v in predictions.risk_category.value_counts().items()},
               "prediction_start": str(predictions.month.min().date()), "prediction_end": str(predictions.month.max().date()),
@@ -167,6 +204,14 @@ def main():
     for name, detail in model_details.items():
         measure = detail["test_metrics"]
         lines.append(f"| {name} | {detail['calibration_accepted']} | {detail['threshold']:.6f} | {measure['precision_at_k']:.1%} | {measure['false_alerts_per_month']:.1f} |")
+    count_metrics = count_baseline["test_metrics"]
+    lines += ["", "## Complaint-count comparator", "",
+              "Complaint_Count_Baseline ranks groups by complaints in the observation month, with key-based tie breaking.",
+              "It uses the same test rows, dates, k=50 and metric definitions as the classifiers.",
+              f"Its count cutoff is >= {count_baseline['minimum_complaints_for_alert']}, selected on 2021 validation by F0.5.",
+              "The internal count/(1+count) transform preserves ordering and is not a recall probability.",
+              f"Precision@50: {count_metrics['precision_at_k']:.2%}; false alerts/month: {count_metrics['false_alerts_per_month']:.2f}.",
+              "This comparator adds a fourth result row; selected-model predictions remain unchanged."]
     lines += ["", "## Limitations", "", *["- " + value for value in report["limitations"]],
               "- The test months were already inspected earlier. The reported comparison is exploratory, not fresh independent confirmation.",
               "- No database or GitHub write was performed. The original model, report and default exports are unchanged.", "",

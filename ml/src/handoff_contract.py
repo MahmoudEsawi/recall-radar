@@ -10,6 +10,18 @@ RESULT_COLUMNS = ["model_name", "model_version", "eval_start", "eval_end", "pr_a
                   "precision_at_k", "k", "false_alerts_per_month", "median_lead_time_months"]
 
 
+def complaint_count_scores(counts):
+    """Monotonic count/(1+count) ranking scores, NOT recall probabilities.
+
+    This keeps count ranks and ties unchanged while allowing reuse of the
+    bounded-score metric implementation. Never export these as risk_score.
+    """
+    counts = np.asarray(counts, dtype=float)
+    if counts.ndim != 1 or not np.isfinite(counts).all() or (counts < 0).any() or (counts % 1 != 0).any():
+        raise ValueError("Complaint counts must be finite nonnegative integers")
+    return counts / (1 + counts)
+
+
 def categories(scores):
     scores = np.asarray(scores, dtype=float)
     if not np.isfinite(scores).all() or not ((scores >= 0) & (scores <= 1)).all():
