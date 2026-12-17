@@ -9,6 +9,13 @@
 
 ---
 
+## 🎥 Demo Video
+Watch the end-to-end walkthrough of the **2022 Honda Civic (Steering)** case (`2023-04` early spike -> `2023-10` official recall `23V704000` -> Time Machine):
+
+👉 **[Watch Demo Video (`docs/demo.mp4`)](docs/demo.mp4)**
+
+---
+
 ## 🎯 Project Core Question
 > **"Will this cluster of consumer complaints (Make + Model + Component) culminate in an official NHTSA recall within the next 12 months?"**
 
