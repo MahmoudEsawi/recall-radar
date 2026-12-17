@@ -19,6 +19,7 @@ Every year, millions of drivers report safety defects to **NHTSA** long before a
 ---
 
 ## 🎥 Live Demo & Submission Docs
+* 🌐 **[Live Web App](https://recall-radar-wine.vercel.app/)** — *Deployed on Vercel + Render + Neon PostgreSQL*
 * 🎬 **[Watch Demo Video (`docs/demo.mp4`)](docs/demo.mp4)** — *2022 Honda Civic (Steering): flagged `HIGH` in Apr 2023 -> official recall `23V704000` in Oct 2023*
 * 📊 **[Presentation Slides (`docs/Presentation - Group 15.pptx`)](docs/Presentation%20-%20Group%2015.pptx)**
 * 📄 **[Final Report (`docs/Final Report - Group 15.docx`)](docs/Final%20Report%20-%20Group%2015.docx)**
